@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useAuth } from '../../../core/context/AuthContext';
 import { loadOutbox, mintRowId, outboxStorageKey, useSyncQueue } from '../../../core/sync';
 import { supabase } from '../../../core/supabaseClient';
@@ -8,7 +8,13 @@ import { ci } from '../../shared/ci';
 import { DEMO_DRILLS, DEMO_USER_ID } from '../../shared/demo';
 import { useClubRoster } from '../../shared/ClubRosterProvider';
 import { TrainingDaysCard } from '../components/TrainingDaysCard';
-import { DRILL_LIBRARY } from '../drills/drillLibrary';
+import {
+  DIFFICULTY_BANDS,
+  DRILL_LIBRARY,
+  filterDrillLibrary,
+  LIBRARY_CATEGORIES,
+  type DifficultyBandId,
+} from '../drills/drillLibrary';
 import {
   draftFromDrill,
   drillFromDraft,
@@ -53,6 +59,13 @@ export const SetupScreen: React.FC<{ onOpenAttendance: () => void }> = ({ onOpen
   const [drillsError, setDrillsError] = useState<string | null>(null);
   const [drillNotice, setDrillNotice] = useState<string | null>(null);
   const [pane, setPane] = useState<Pane>({ kind: 'list' });
+  const [band, setBand] = useState<DifficultyBandId | 'all'>('all');
+  const [category, setCategory] = useState<string | 'all'>('all');
+  const [libraryQuery, setLibraryQuery] = useState('');
+  const visibleLibrary = useMemo(
+    () => filterDrillLibrary(DRILL_LIBRARY, band, category, libraryQuery),
+    [band, category, libraryQuery],
+  );
 
   const persistDrills = async (next: Drill[]): Promise<string | null> => {
     if (!userId || !teamId) return 'Not signed in, so the drills were not saved on this phone.';
@@ -313,10 +326,64 @@ export const SetupScreen: React.FC<{ onOpenAttendance: () => void }> = ({ onOpen
         <View style={styles.card}>
           <Text style={styles.label}>Coaching library</Text>
           <Text style={styles.meta}>
-            Ten drills every coach runs, each with a diagram, the movement playing and what to
-            watch for. Open one on the pitch, or copy it into this squad.
+            {DRILL_LIBRARY.length} drills, graded from 1 to 10. Filter by band or category, then
+            open one on the pitch or copy it into this squad.
           </Text>
-          {DRILL_LIBRARY.map(drill => {
+          <TextInput
+            value={libraryQuery}
+            onChangeText={setLibraryQuery}
+            placeholder="Search drills"
+            placeholderTextColor={ci.color.disabledText}
+            accessibilityLabel="Search the coaching library"
+            autoCorrect={false}
+            style={styles.search}
+          />
+          <View style={styles.chipRow}>
+            <Pressable
+              style={[styles.chip, band === 'all' && styles.chipOn]}
+              onPress={() => setBand('all')}
+              accessibilityRole="button"
+              accessibilityLabel={`All levels${band === 'all' ? ', selected' : ''}`}
+            >
+              <Text style={[styles.chipLabel, band === 'all' && styles.chipLabelOn]}>All levels</Text>
+            </Pressable>
+            {DIFFICULTY_BANDS.map(item => (
+              <Pressable
+                key={item.id}
+                style={[styles.chip, band === item.id && styles.chipOn]}
+                onPress={() => setBand(item.id)}
+                accessibilityRole="button"
+                accessibilityLabel={`${item.label}, levels ${item.min} to ${item.max}${band === item.id ? ', selected' : ''}`}
+              >
+                <Text style={[styles.chipLabel, band === item.id && styles.chipLabelOn]}>{item.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <View style={styles.chipRow}>
+            <Pressable
+              style={[styles.chip, category === 'all' && styles.chipOn]}
+              onPress={() => setCategory('all')}
+              accessibilityRole="button"
+              accessibilityLabel={`All categories${category === 'all' ? ', selected' : ''}`}
+            >
+              <Text style={[styles.chipLabel, category === 'all' && styles.chipLabelOn]}>All categories</Text>
+            </Pressable>
+            {LIBRARY_CATEGORIES.map(item => (
+              <Pressable
+                key={item}
+                style={[styles.chip, category === item && styles.chipOn]}
+                onPress={() => setCategory(item)}
+                accessibilityRole="button"
+                accessibilityLabel={`${item}${category === item ? ', selected' : ''}`}
+              >
+                <Text style={[styles.chipLabel, category === item && styles.chipLabelOn]}>{item}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Text style={styles.meta}>
+            {visibleLibrary.length === 1 ? '1 drill matches.' : `${visibleLibrary.length} drills match.`}
+          </Text>
+          {visibleLibrary.map(drill => {
             const copied = squadNames.has(drill.name.trim().toLowerCase());
             return (
               <View key={drill.id} style={styles.drillRow}>
@@ -390,4 +457,20 @@ const styles = {
   error: { color: ci.color.danger, fontSize: 13, lineHeight: 19 },
   retry: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: ci.radius.chip, backgroundColor: ci.color.raised, alignSelf: 'flex-start', minHeight: 44, minWidth: 44, justifyContent: 'center' },
   retryLabel: { color: ci.color.primary, fontSize: 14, fontWeight: '700' },
+  search: {
+    borderWidth: 1,
+    borderColor: ci.color.borderInput,
+    borderRadius: ci.radius.control,
+    color: ci.color.text,
+    backgroundColor: ci.color.raised,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    minHeight: 46,
+    fontSize: 15,
+  },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: ci.radius.chip, backgroundColor: ci.color.raised, minHeight: 44, justifyContent: 'center' },
+  chipOn: { backgroundColor: ci.color.accent },
+  chipLabel: { color: ci.color.primary, fontSize: 13, fontWeight: '700' },
+  chipLabelOn: { color: ci.color.onAccent },
 } as const;

@@ -37,7 +37,16 @@ export const DrillEditorScreen: React.FC<{
   const save = async (): Promise<void> => {
     // The plan is carried through untouched: the form edits the name, the timer and the notes, and
     // a coach changing the minutes must not lose the diagram that came with the drill.
-    const candidate: DrillDraft = { id: draft.id, name, focus, minutes: Number(minutesText), notes, plan: draft.plan };
+    const candidate: DrillDraft = {
+      id: draft.id,
+      name,
+      focus,
+      minutes: Number(minutesText),
+      notes,
+      plan: draft.plan,
+      level: draft.level,
+      library: draft.library,
+    };
     const problem = validateDrillDraft(candidate);
     if (problem) {
       setError(problem);

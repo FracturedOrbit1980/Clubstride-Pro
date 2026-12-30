@@ -15,6 +15,37 @@ export const DRILL_NAME_MAX = 60;
 export const DRILL_FOCUS_MAX = 40;
 export const DRILL_NOTES_MAX = 500;
 
+/** Difficulty from 1 (foundation) to 10 (elite). Null when the coach has not graded the drill. */
+export type DrillLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+
+/**
+ * Coaching notes that travel with a library drill. They live in the details JSON, so a copied
+ * drill keeps its age, equipment and source without a schema change.
+ */
+export interface DrillLibraryInfo {
+  level: DrillLevel;
+  category: string;
+  focus: string;
+  moment: string;
+  type: string;
+  age: string;
+  stage: string;
+  players: string;
+  area: string;
+  equipment: string;
+  duration: string;
+  workrest: string;
+  purpose: string;
+  setup: string;
+  steps: string[];
+  points: string[];
+  progression: string;
+  regression: string;
+  mistakes: string;
+  source: string;
+  url: string;
+}
+
 export interface Drill {
   id: string;
   name: string;
@@ -24,6 +55,10 @@ export interface Drill {
   notes: string | null;
   /** The diagram, movement and coaching detail. Null for a drill the coach typed from scratch. */
   plan: DrillPlan | null;
+  /** 1 to 10 when the drill came from the coaching library. Null for an ungraded squad drill. */
+  level: DrillLevel | null;
+  /** Rich library notes. Null for a drill the coach typed without them. */
+  library: DrillLibraryInfo | null;
 }
 
 /** The form's state. `id` is null until a new drill is minted a row id. */
@@ -35,6 +70,8 @@ export interface DrillDraft {
   notes: string;
   /** Carried through the edit unchanged: a coach changing the timer must not lose the diagram. */
   plan: DrillPlan | null;
+  level: DrillLevel | null;
+  library: DrillLibraryInfo | null;
 }
 
 /** The shape public.drills holds, and the shape this phone caches. */
@@ -65,8 +102,9 @@ export function parseDrillRow(value: unknown): Drill | null {
   if (!name) return null;
   const details =
     typeof raw.details === 'object' && raw.details !== null
-      ? (raw.details as { minutes?: unknown; notes?: unknown; plan?: unknown })
+      ? (raw.details as { minutes?: unknown; notes?: unknown; plan?: unknown; level?: unknown; library?: unknown })
       : {};
+  const library = parseLibraryInfo(details.library);
   return {
     id: raw.id,
     name: name.slice(0, DRILL_NAME_MAX),
@@ -74,6 +112,59 @@ export function parseDrillRow(value: unknown): Drill | null {
     minutes: clampMinutes(details.minutes),
     notes: trimOrNull(details.notes),
     plan: parseDrillPlan(details.plan),
+    level: parseLevel(details.level) ?? library?.level ?? null,
+    library,
+  };
+}
+
+export const isDrillLevel = (value: unknown): value is DrillLevel =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 10;
+
+const parseLevel = (value: unknown): DrillLevel | null => (isDrillLevel(value) ? value : null);
+
+const text = (value: unknown, limit: number): string =>
+  typeof value === 'string' ? value.trim().slice(0, limit) : '';
+
+const textLines = (value: unknown, cap: number, limit: number): string[] => {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const entry of value) {
+    const line = text(entry, limit);
+    if (!line) continue;
+    out.push(line);
+    if (out.length >= cap) break;
+  }
+  return out;
+};
+
+/** Reads library notes back from a cached or queued drill. Unreadable notes are dropped, not guessed. */
+export function parseLibraryInfo(value: unknown): DrillLibraryInfo | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const level = parseLevel(raw.level);
+  if (!level) return null;
+  return {
+    level,
+    category: text(raw.category, 60),
+    focus: text(raw.focus, 80),
+    moment: text(raw.moment, 40),
+    type: text(raw.type, 40),
+    age: text(raw.age, 40),
+    stage: text(raw.stage, 40),
+    players: text(raw.players, 60),
+    area: text(raw.area, 60),
+    equipment: text(raw.equipment, 80),
+    duration: text(raw.duration, 40),
+    workrest: text(raw.workrest, 60),
+    purpose: text(raw.purpose, 600),
+    setup: text(raw.setup, 600),
+    steps: textLines(raw.steps, 8, 240),
+    points: textLines(raw.points, 8, 200),
+    progression: text(raw.progression, 320),
+    regression: text(raw.regression, 320),
+    mistakes: text(raw.mistakes, 400),
+    source: text(raw.source, 200),
+    url: text(raw.url, 300),
   };
 }
 
@@ -134,6 +225,8 @@ export const drillDetails = (
   minutes: number,
   notes: string | null,
   plan?: DrillPlan | null,
+  level?: DrillLevel | null,
+  library?: DrillLibraryInfo | null,
 ): Record<string, unknown> => {
   const details: Record<string, unknown> = { minutes: clampMinutes(minutes) };
   const clean = notes === null ? null : notes.trim();
@@ -144,6 +237,12 @@ export const drillDetails = (
     const parsed = parseDrillPlan(plan);
     if (parsed) details.plan = parsed;
   }
+  const graded = parseLevel(level) ?? library?.level ?? null;
+  if (graded) details.level = graded;
+  if (library) {
+    const parsed = parseLibraryInfo(library);
+    if (parsed) details.library = parsed;
+  }
   return details;
 };
 
@@ -151,7 +250,7 @@ export const toDrillRow = (drill: Drill): DrillRow => ({
   id: drill.id,
   name: drill.name,
   focus: drill.focus,
-  details: drillDetails(drill.minutes, drill.notes, drill.plan),
+  details: drillDetails(drill.minutes, drill.notes, drill.plan, drill.level, drill.library),
 });
 
 /** The queued payload. created_by is server-owned and set by the database, so it is not sent. */
@@ -159,7 +258,7 @@ export const drillPayload = (drill: Drill, teamId: string): Record<string, unkno
   team_id: teamId,
   name: drill.name,
   focus: drill.focus,
-  details: drillDetails(drill.minutes, drill.notes, drill.plan),
+  details: drillDetails(drill.minutes, drill.notes, drill.plan, drill.level, drill.library),
 });
 
 export const emptyDrillDraft = (): DrillDraft => ({
@@ -169,6 +268,8 @@ export const emptyDrillDraft = (): DrillDraft => ({
   minutes: DEFAULT_DRILL_MINUTES,
   notes: '',
   plan: null,
+  level: null,
+  library: null,
 });
 
 export const draftFromDrill = (drill: Drill): DrillDraft => ({
@@ -178,6 +279,8 @@ export const draftFromDrill = (drill: Drill): DrillDraft => ({
   minutes: drill.minutes,
   notes: drill.notes ?? '',
   plan: drill.plan,
+  level: drill.level,
+  library: drill.library,
 });
 
 /** Returns the sentence to show the coach, or null when the draft can be queued. */
@@ -205,11 +308,13 @@ export function drillFromDraft(draft: DrillDraft, id: string): Drill {
     minutes: clampMinutes(draft.minutes),
     notes: trimOrNull(draft.notes),
     plan: draft.plan,
+    level: draft.level,
+    library: draft.library,
   };
 }
 
 export const summarizeDrill = (drill: Drill): string =>
-  [drill.focus, `${drill.minutes} min`].filter(Boolean).join(' - ');
+  [drill.level ? `Level ${drill.level}` : null, drill.focus, `${drill.minutes} min`].filter(Boolean).join(' - ');
 
 // --- timer ---------------------------------------------------------------------------------
 

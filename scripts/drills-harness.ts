@@ -43,7 +43,7 @@ import {
   type DrillPoint,
   type DrillRoute,
 } from '../src/features/coach/drills/drillPlan';
-import { DRILL_LIBRARY } from '../src/features/coach/drills/drillLibrary';
+import { DRILL_LIBRARY, filterDrillLibrary } from '../src/features/coach/drills/drillLibrary';
 import { DEMO_DRILLS } from '../src/features/shared/demo';
 import { assertQueuedPayload } from '../src/core/sync/contracts';
 
@@ -191,7 +191,7 @@ async function main(): Promise<void> {
   assert('a fractional minute is refused', validateDrillDraft(draft({ name: 'Rondo', minutes: 7.5 })) !== null);
   assert('120 minutes is accepted', validateDrillDraft(draft({ name: 'Rondo', minutes: 120 })) === null);
 
-  const saved = drillFromDraft({ id: null, name: '  Pressing  ', focus: '  ', minutes: 12, notes: '  ' }, 'row-1');
+  const saved = drillFromDraft({ id: null, name: '  Pressing  ', focus: '  ', minutes: 12, notes: '  ', plan: null, level: null, library: null }, 'row-1');
   assert(
     'a saved draft is trimmed, with blanks as null',
     saved.name === 'Pressing' && saved.focus === null && saved.notes === null && saved.minutes === 12,
@@ -230,12 +230,12 @@ async function main(): Promise<void> {
   // --- 4. merging the outbox over the server -------------------------------------------
 
   const server: Drill[] = [
-    { id: 'a', name: 'Agility', focus: null, minutes: 5, notes: null, plan: null },
-    { id: 'b', name: 'Rondo', focus: null, minutes: 10, notes: null, plan: null },
+    { id: 'a', name: 'Agility', focus: null, minutes: 5, notes: null, plan: null, level: null, library: null },
+    { id: 'b', name: 'Rondo', focus: null, minutes: 10, notes: null, plan: null, level: null, library: null },
   ];
   const pending: Drill[] = [
-    { id: 'b', name: 'Rondo', focus: 'Passing', minutes: 20, notes: null, plan: null },
-    { id: 'c', name: 'Zonal', focus: null, minutes: 8, notes: null, plan: null },
+    { id: 'b', name: 'Rondo', focus: 'Passing', minutes: 20, notes: null, plan: null, level: null, library: null },
+    { id: 'c', name: 'Zonal', focus: null, minutes: 8, notes: null, plan: null, level: null, library: null },
   ];
   const merged = mergeDrills(server, pending);
   assert(
@@ -285,7 +285,14 @@ async function main(): Promise<void> {
 
   // --- 6. the ten drills that ship with the app -------------------------------------------
 
-  assert('the library carries ten drills', DRILL_LIBRARY.length === 10, DRILL_LIBRARY.length);
+  assert('the library carries the original ten plus the club library, with overlaps merged', DRILL_LIBRARY.length === 70, DRILL_LIBRARY.length);
+  assert('every library drill has a level from 1 to 10', DRILL_LIBRARY.every(drill => drill.level !== null && drill.level >= 1 && drill.level <= 10));
+  assert('foundation filter keeps only levels 1 and 2', filterDrillLibrary(DRILL_LIBRARY, 'foundation', 'all', '').every(drill => drill.level === 1 || drill.level === 2));
+  assert('elite filter keeps only levels 9 and 10', filterDrillLibrary(DRILL_LIBRARY, 'elite', 'all', '').every(drill => drill.level === 9 || drill.level === 10));
+  assert('a level 1 drill is in the library', DRILL_LIBRARY.some(drill => drill.level === 1 && drill.library !== null));
+  assert('a level 10 drill is in the library', DRILL_LIBRARY.some(drill => drill.level === 10 && drill.name === 'Build-Out Play 4v3'));
+  assert('First-Touch Gates appears once', DRILL_LIBRARY.filter(drill => drill.name === 'First-Touch Gates').length === 1);
+  assert('Rondo 4v2 appears once', DRILL_LIBRARY.filter(drill => drill.name === 'Rondo 4v2').length === 1);
   assert('library ids are unique', new Set(DRILL_LIBRARY.map(drill => drill.id)).size === DRILL_LIBRARY.length);
   assert(
     'no two library drills share a name',
@@ -324,8 +331,8 @@ async function main(): Promise<void> {
     if (plan.points.length < 2) libraryProblems.push(`${drill.id}: only ${plan.points.length} things to watch`);
     if (plan.marks.length < 3) libraryProblems.push(`${drill.id}: only ${plan.marks.length} marks to draw`);
     if (plan.routes.length < 1) libraryProblems.push(`${drill.id}: nothing moves`);
-    if (!plan.marks.some(mark => mark.kind === 'player' && mark.side === 'att')) {
-      libraryProblems.push(`${drill.id}: nobody in possession`);
+    if (!plan.marks.some(mark => mark.kind === 'player' && (mark.side === 'att' || mark.side === 'keeper'))) {
+      libraryProblems.push(`${drill.id}: nobody on the ball`);
     }
     for (const mark of plan.marks) {
       if (offArea(plan, mark.at)) {

@@ -85,6 +85,8 @@ export const DEMO_DRILLS: Drill[] = [
     minutes: 15,
     notes: 'Two touches maximum.',
     plan: DRILL_LIBRARY[0]?.plan ?? null,
+    level: DRILL_LIBRARY[0]?.level ?? null,
+    library: DRILL_LIBRARY[0]?.library ?? null,
   },
   {
     id: 'preview-drill-2',
@@ -93,6 +95,8 @@ export const DEMO_DRILLS: Drill[] = [
     minutes: 12,
     notes: null,
     plan: DRILL_LIBRARY[1]?.plan ?? null,
+    level: DRILL_LIBRARY[1]?.level ?? null,
+    library: DRILL_LIBRARY[1]?.library ?? null,
   },
   {
     id: 'preview-drill-3',
@@ -101,6 +105,8 @@ export const DEMO_DRILLS: Drill[] = [
     minutes: 10,
     notes: 'Trigger on the backward pass.',
     plan: DRILL_LIBRARY[4]?.plan ?? null,
+    level: DRILL_LIBRARY[4]?.level ?? null,
+    library: DRILL_LIBRARY[4]?.library ?? null,
   },
 ];
 

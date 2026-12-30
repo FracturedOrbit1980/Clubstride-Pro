@@ -15,9 +15,9 @@ const LEGEND = [
  * Everything a coach needs to run one drill without a clipboard: the set-up, the picture, the
  * movement playing in order, and what to say to the players while it runs.
  */
-export const DrillPlanCard: React.FC<{ plan: DrillPlan }> = ({ plan }) => (
+export const DrillPlanCard: React.FC<{ plan: DrillPlan; diagramOnly?: boolean }> = ({ plan, diagramOnly = false }) => (
   <View style={styles.card}>
-    {plan.setup ? (
+    {!diagramOnly && plan.setup ? (
       <>
         <Text style={styles.label}>Set-up</Text>
         <Text style={styles.body}>{plan.setup}</Text>
@@ -36,7 +36,7 @@ export const DrillPlanCard: React.FC<{ plan: DrillPlan }> = ({ plan }) => (
       ))}
     </View>
 
-    {plan.steps.length > 0 ? (
+    {!diagramOnly && plan.steps.length > 0 ? (
       <>
         <Text style={styles.label}>What happens</Text>
         {plan.steps.map((step, index) => (
@@ -48,7 +48,7 @@ export const DrillPlanCard: React.FC<{ plan: DrillPlan }> = ({ plan }) => (
       </>
     ) : null}
 
-    {plan.points.length > 0 ? (
+    {!diagramOnly && plan.points.length > 0 ? (
       <>
         <Text style={styles.label}>Watch for</Text>
         {plan.points.map((point, index) => (
@@ -60,7 +60,7 @@ export const DrillPlanCard: React.FC<{ plan: DrillPlan }> = ({ plan }) => (
       </>
     ) : null}
 
-    {plan.adjust ? (
+    {!diagramOnly && plan.adjust ? (
       <>
         <Text style={styles.label}>Change it</Text>
         <Text style={styles.body}>{plan.adjust}</Text>
