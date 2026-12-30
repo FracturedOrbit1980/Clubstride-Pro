@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Linking, Platform, Pressable, Text, View } from 'react-native';
+import { Linking, Platform, Pressable, StatusBar as RNStatusBar, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { AuthProvider, useAuth } from './src/core/context/AuthContext';
 import { SyncQueueProvider } from './src/core/sync';
@@ -163,6 +163,8 @@ const Root: React.FC = () => {
   if (status === 'loading' || !modeReady) {
     return (
       <View style={styles.center}>
+        <StatusBar style="light" />
+        <BrandLockup size={36} />
         <Text style={styles.body}>Loading your club...</Text>
       </View>
     );
@@ -182,8 +184,8 @@ const Root: React.FC = () => {
       setShowAuth(false);
       setAuthView('signIn');
     };
-    if (authView === 'signUp') return <SignUpScreen tier={mode} onBack={() => setAuthView('signIn')} />;
-    if (authView === 'forgot') return <ForgotPasswordScreen tier={mode} onBack={() => setAuthView('signIn')} />;
+    if (authView === 'signUp') return <SignUpScreen tier={mode} onBack={() => setAuthView('signIn')} onPreview={back} />;
+    if (authView === 'forgot') return <ForgotPasswordScreen tier={mode} onBack={() => setAuthView('signIn')} onPreview={back} />;
     return (
       <SignInScreen
         tier={mode}
@@ -241,7 +243,35 @@ const Root: React.FC = () => {
         <>
           <View style={styles.proHeader}>
             <BrandLockup size={24} onPress={() => void changeMode('lite')} accessibilityLabel="Switch to Lite view" />
+            <View style={styles.headerActions}>
+              <Pressable
+                style={styles.headerChip}
+                onPress={() => void changeMode('lite')}
+                accessibilityRole="button"
+                accessibilityLabel="Switch to Lite view"
+              >
+                <Text style={styles.headerChipLabel}>Lite</Text>
+              </Pressable>
+              {authPreview ? (
+                <Pressable
+                  style={styles.headerSignIn}
+                  onPress={() => setShowAuth(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Sign in"
+                >
+                  <Text style={styles.headerSignInLabel}>Sign in</Text>
+                </Pressable>
+              ) : null}
+            </View>
           </View>
+          {authPreview && !local ? (
+            <View style={styles.previewBanner}>
+              <Text style={styles.previewTitle}>Sample squad</Text>
+              <Text style={styles.previewBody}>
+                You are looking at Clubstride FC, a sample bundled with the app. Sign in to manage your own club.
+              </Text>
+            </View>
+          ) : null}
           <View style={styles.tabBody}>
             {isParent ? (
               view === 'family' ? <ParentOverviewScreen key={rosterScope} onOpenChild={openPlayer} /> : null
@@ -295,9 +325,19 @@ const App: React.FC = () => (
 
 export default App;
 
+const topInset = Platform.OS === 'android' ? (RNStatusBar.currentHeight ?? 24) + 4 : Platform.OS === 'ios' ? 48 : 8;
+
 const styles = {
-  screen: { flex: 1, backgroundColor: ci.color.background, paddingTop: 8 },
-  proHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 4 },
+  screen: { flex: 1, backgroundColor: ci.color.background, paddingTop: topInset },
+  proHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', paddingHorizontal: 16, paddingBottom: 4, gap: 8 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  headerChip: { minHeight: 44, minWidth: 44, paddingHorizontal: 12, borderRadius: ci.radius.chip, backgroundColor: ci.color.raised, justifyContent: 'center' },
+  headerChipLabel: { color: ci.color.text, fontSize: 13, fontWeight: '700' },
+  headerSignIn: { minHeight: 44, paddingHorizontal: 14, borderRadius: ci.radius.chip, backgroundColor: ci.color.primary, justifyContent: 'center' },
+  headerSignInLabel: { color: ci.color.onPrimary, fontSize: 13, fontWeight: '800' },
+  previewBanner: { marginHorizontal: 16, marginBottom: 8, padding: 12, borderRadius: ci.radius.card, backgroundColor: ci.color.surface, gap: 4 },
+  previewTitle: { color: ci.color.accent, fontSize: 13, fontWeight: '800' },
+  previewBody: { color: ci.color.muted, fontSize: 13, lineHeight: 18 },
   tabBody: { flex: 1 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 10, padding: 24, backgroundColor: ci.color.background },
   title: { color: ci.color.text, fontSize: 18, fontWeight: '800' },

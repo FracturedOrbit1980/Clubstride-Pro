@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -17,7 +17,11 @@ import { BrandLockup } from './BrandLockup';
 
 /** Signing in is one door for both products, so it wears the identity this device is set to. */
 export const AuthScreen: React.FC<{ children: React.ReactNode; tier?: AppMode | undefined }> = ({ children, tier = 'pro' }) => (
-  <KeyboardAvoidingView style={authStyles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+  <KeyboardAvoidingView
+    style={authStyles.flex}
+    behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    keyboardVerticalOffset={Platform.OS === 'android' ? 24 : 0}
+  >
     <StatusBar style="light" />
     <ScrollView
       contentContainerStyle={authStyles.screen}
@@ -34,17 +38,35 @@ interface AuthFieldProps extends TextInputProps {
   label: string;
 }
 
-export const AuthField: React.FC<AuthFieldProps> = ({ label, style, ...input }) => (
-  <View style={authStyles.field}>
-    <Text style={authStyles.label}>{label}</Text>
-    <TextInput
-      {...input}
-      style={[authStyles.input, style]}
-      placeholderTextColor={ci.color.disabledText}
-      selectionColor={ci.color.accent}
-    />
-  </View>
-);
+export const AuthField: React.FC<AuthFieldProps> = ({ label, style, secureTextEntry, ...input }) => {
+  const [hidden, setHidden] = useState(true);
+  const secret = secureTextEntry === true;
+  return (
+    <View style={authStyles.field}>
+      <Text style={authStyles.label}>{label}</Text>
+      <View>
+        <TextInput
+          {...input}
+          secureTextEntry={secret ? hidden : false}
+          accessibilityLabel={input.accessibilityLabel ?? label}
+          style={[authStyles.input, secret && authStyles.inputSecret, style]}
+          placeholderTextColor={ci.color.disabledText}
+          selectionColor={ci.color.accent}
+        />
+        {secret ? (
+          <Pressable
+            onPress={() => setHidden(current => !current)}
+            accessibilityRole="button"
+            accessibilityLabel={hidden ? `Show ${label.toLowerCase()}` : `Hide ${label.toLowerCase()}`}
+            style={authStyles.reveal}
+          >
+            <Text style={authStyles.revealLabel}>{hidden ? 'Show' : 'Hide'}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  );
+};
 
 interface ButtonProps {
   label: string;
@@ -58,6 +80,7 @@ export const PrimaryButton: React.FC<ButtonProps> = ({ label, onPress, busy = fa
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={label}
       aria-disabled={blocked}
       aria-busy={busy}
       disabled={blocked}
@@ -135,8 +158,22 @@ export const authStyles = {
     color: ci.color.text,
     backgroundColor: ci.color.raised,
     fontSize: 15,
+    minHeight: 46,
   },
-  forgot: { alignSelf: 'flex-end', paddingVertical: 2 },
+  inputSecret: { paddingRight: 72 },
+  reveal: {
+    position: 'absolute',
+    right: 4,
+    top: 1,
+    bottom: 1,
+    minWidth: 64,
+    minHeight: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+  },
+  revealLabel: { color: ci.color.primary, fontSize: 13, fontWeight: '700' },
+  forgot: { alignSelf: 'flex-end', minHeight: 44, justifyContent: 'center', paddingVertical: 2 },
   forgotLabel: { color: ci.color.primary, fontSize: 13, fontWeight: '700' },
   error: { color: ci.color.danger, fontSize: 13, lineHeight: 19 },
   notice: { color: ci.color.warning, fontSize: 13, lineHeight: 19 },

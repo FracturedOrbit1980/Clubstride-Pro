@@ -128,8 +128,7 @@ export const LiteWeekScreen: React.FC<{
         <View style={styles.card}>
           <Text style={styles.cardTitle}>No squad yet</Text>
           <Text style={styles.meta}>
-            This account is not on a team. A manager adds coaches and staff from the club side, or switch to
-            Pro to found a squad.
+            This account is not on a team. Switch to Pro to found a squad, or ask a manager to add you.
           </Text>
         </View>
       ) : null}

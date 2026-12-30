@@ -235,7 +235,7 @@ export const SetupScreen: React.FC<{ onOpenAttendance: () => void }> = ({ onOpen
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
+    <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
       <View style={styles.header}>
         <Text style={styles.title}>Training</Text>
         <Text style={styles.headerMeta}>{membership?.teamName ?? 'No squad yet'}</Text>

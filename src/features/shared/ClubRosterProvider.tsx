@@ -1,10 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import { useAuth, type Membership } from '../../core/context/AuthContext';
-import { mintRowId, stableRowId, useSyncQueue } from '../../core/sync';
+import { loadOutbox, mintRowId, outboxStorageKey, stableRowId, useSyncQueue } from '../../core/sync';
 import { supabase } from '../../core/supabaseClient';
 import { parseSquadRows, type SquadPlayerRow } from '../coach/attendance/squad';
 import { cacheKey, readCache, writeCache } from '../coach/attendance/cache';
+import { applyPlayerQueue } from './playerQueue';
 import { indexAttendance, mergeAttendance, parseAttendanceRows } from '../coach/attendance/attendance';
 import { parseTrainingSettings, pickNewerTrainingSettings } from '../coach/attendance/trainingDays';
 import { parseAssessmentRow, pickNewerAssessment, queueAssessment, toAssessmentRow } from '../coach/player/assessmentSync';
@@ -294,6 +295,22 @@ export const ClubRosterProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     const load = async () => {
       setLoading(true);
       try {
+        // Native has no Lite localStorage file. Show the copy saved on this phone first, then
+        // overlay anything still waiting in the outbox, so a ground with no signal still has a squad.
+        if (Platform.OS !== 'web') {
+          const cached = await readCache(cacheKey('squad', owner, target.teamId));
+          if (!valid()) return;
+          if (cached.warning) setWarning(cached.warning);
+          const cachedPlayers = parseSquadRows(cached.raw);
+          const queued = await loadOutbox(outboxStorageKey(owner));
+          if (!valid()) return;
+          if (cached.raw !== null || queued.state.entries.some(entry => entry.table === 'players')) {
+            setCloud({
+              scope: requestScope,
+              players: applyPlayerQueue(cachedPlayers.players, queued.state.entries, target.teamId),
+            });
+          }
+        }
         let expected = Platform.OS === 'web' ? window.localStorage.getItem(LITE_ROSTER_KEY) : null;
         const current = expected ? parseLiteRoster(JSON.parse(expected)) : null;
         const bound = current?.cloudTeamId === target.teamId && current.ownerId === owner;
@@ -330,6 +347,13 @@ export const ClubRosterProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         const parsed = parseSquadRows(result.data);
         if (parsed.dropped) throw new Error('The squad could not be fully read. Its saved copy has not been replaced.');
         let nextPlayers = parsed.players;
+        if (Platform.OS !== 'web') {
+          const queued = await loadOutbox(outboxStorageKey(owner));
+          if (!valid()) return;
+          nextPlayers = applyPlayerQueue(nextPlayers, queued.state.entries, target.teamId);
+          const cacheWarning = await writeCache(cacheKey('squad', owner, target.teamId), nextPlayers);
+          if (cacheWarning && valid()) setWarning(cacheWarning);
+        }
         if (adopting && !connection) {
           connection = connectLiteRoster(source, target, parsed.players);
           const plan = planLiteSync(source, connection);
@@ -394,8 +418,12 @@ export const ClubRosterProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, [attached, blocked, currentScope, flushing, pending, publish, reloadKey, roster, selectedClub, sourceWarning, status, user]);
 
   useEffect(() => {
-    if (!currentScope || Platform.OS !== 'web') return;
+    if (!currentScope) return;
     const reload = () => setReloadKey(key => key + 1);
+    if (Platform.OS !== 'web') {
+      const timer = setInterval(reload, 30000);
+      return () => clearInterval(timer);
+    }
     const channel = supabase.channel(`club-roster-${currentScope}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'players', filter: `team_id=eq.${selectedClub!.teamId}` }, reload)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'matches', filter: `team_id=eq.${selectedClub!.teamId}` }, reload)
@@ -428,8 +456,23 @@ export const ClubRosterProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     } catch (error) { setWarning(errorText(error)); }
   };
 
+  const persistNativePlayers = (nextPlayers: SquadPlayerRow[]): void => {
+    if (!selectedClub || !user) throw new Error('This squad is read-only.');
+    setCloud({ scope: currentScope, players: nextPlayers });
+    void writeCache(cacheKey('squad', user.id, selectedClub.teamId), nextPlayers).then(cacheWarning => {
+      if (cacheWarning) setWarning(cacheWarning);
+    });
+  };
   const updatePlayers = (nextPlayers: SquadPlayerRow[]): void => {
-    if (!membership || membership.role === 'parent' || sourceWarning || !roster || Platform.OS !== 'web') throw new Error('This squad is read-only.');
+    if (!membership || membership.role === 'parent' || sourceWarning) throw new Error('This squad is read-only.');
+    // Signed-in Android/iOS writes go through the same outbox as attendance: the phone keeps
+    // the squad, and the club receives it when the queue drains.
+    if (Platform.OS !== 'web') {
+      if (!selectedClub || !user) throw new Error('Sign in to a club squad before changing players.');
+      persistNativePlayers(nextPlayers);
+      return;
+    }
+    if (!roster) throw new Error('This squad is read-only.');
     if (selectedClub && (roster.cloudTeamId !== selectedClub.teamId || roster.ownerId !== user?.id)) throw new Error('Wait for the selected squad to load.');
     const next = { ...roster, players: nextPlayers };
     const saved = publish(next, window.localStorage.getItem(LITE_ROSTER_KEY));
@@ -439,7 +482,39 @@ export const ClubRosterProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     if (!validSharedText(player.full_name) || !validSharedText(player.position_tag ?? 'Unassigned', 40) ||
         !Number.isInteger(player.shirt_number) || player.shirt_number < 1 || player.shirt_number > 99) throw new Error('Enter a plain-text player name and shirt number from 1 to 99.');
     if (players.some(row => row.id !== player.id && row.shirt_number === player.shirt_number)) throw new Error('That shirt number is already in use.');
-    updatePlayers([...players.filter(row => row.id !== player.id), { ...player, full_name: player.full_name.trim() }].sort((a, b) => a.shirt_number - b.shirt_number));
+    const nextPlayers = [...players.filter(row => row.id !== player.id), { ...player, full_name: player.full_name.trim() }].sort((a, b) => a.shirt_number - b.shirt_number);
+    if (Platform.OS !== 'web' && selectedClub && selectedClub.role !== 'parent') {
+      const queued = queue.enqueue({
+        table: 'players',
+        rowId: player.id,
+        op: 'upsert',
+        requiresRowId: null,
+        recordedAt: new Date().toISOString(),
+        payload: {
+          team_id: selectedClub.teamId,
+          full_name: player.full_name.trim(),
+          shirt_number: player.shirt_number,
+          position_tag: player.position_tag,
+          available: player.available,
+        },
+      });
+      if (!queued) throw new Error('The player was not saved: the sync queue is not attached to an account. Sign in again, then retry.');
+    }
+    updatePlayers(nextPlayers);
+  };
+  const deletePlayer = (id: string): void => {
+    if (Platform.OS !== 'web' && selectedClub && selectedClub.role !== 'parent') {
+      const queued = queue.enqueue({
+        table: 'players',
+        rowId: id,
+        op: 'tombstone',
+        requiresRowId: null,
+        recordedAt: new Date().toISOString(),
+        payload: {},
+      });
+      if (!queued) throw new Error('The player was not removed: the sync queue is not attached to an account. Sign in again, then retry.');
+    }
+    updatePlayers(players.filter(player => player.id !== id));
   };
   const teams = Array.from(new Map<string, { id: string; name: string }>([
     ...(parentOnly ? [] : [deviceRoster, ...localTeams]).flatMap(team => team ? [[`local:${team.teamId}`, { id: `local:${team.teamId}`, name: `${team.teamName} (device)` }] as const] : []),
@@ -459,7 +534,7 @@ export const ClubRosterProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     warning: sourceWarning ?? warning ?? historyWarning ?? matchWarning, loading,
     teams, selectedTeam: selectedClub ? `club:${selectedClub.teamId}` : local ? `local:${local.teamId}` : '',
     selectTeam, reload: () => setReloadKey(key => key + 1), savePlayer, matchLog, matchRevision,
-    deletePlayer: id => updatePlayers(players.filter(player => player.id !== id)) }}>{children}</Context.Provider>;
+    deletePlayer }}>{children}</Context.Provider>;
 };
 
 export const useClubRoster = (): ClubRosterValue => {

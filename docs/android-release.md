@@ -1,6 +1,6 @@
 # Clubstride Pro — first Google Play internal release
 
-This is the owner's checklist for the first Android upload. The app id is `com.clubstride.mobile`. The name on the device and in Play Console is **Clubstride Pro**. The user-facing version is `1.0.0`. `android.versionCode` is `2`, which is the code of the first production EAS build.
+This is the owner's checklist for the first Android upload. The app id is `com.clubstride.mobile`. The name on the device and in Play Console is **Clubstride Pro**. The user-facing version is `1.0.1`. `android.versionCode` is `3`, which is the code for the next production EAS build. Version `1.0.0` / versionCode `2` was the first production AAB.
 
 The EAS project is `@fracturedorbit1980/clubstride-mobile` (`extra.eas.projectId` `23f93edc-9acb-456f-a0c5-dbf8683e553a`), owned by the personal account `fracturedorbit1980`. Do not link or modify the team project `robert-delport` on `fracturedorbit1980s-team`. The production environment already has `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` (anon key, plaintext). EAS generated the Android upload keystore on the first build and holds it. Play submission has not been run: there is no Play app and no service account yet.
 
@@ -9,7 +9,7 @@ Do not commit `.env`, `secrets/`, a keystore, or a `service_role` key. `EXPO_PUB
 ## 0. What is already in the project
 
 - `eas.json` `production` builds an Android App Bundle (`.aab`) for the Play **internal** track and reads the EAS environment named `production`. `development` and `preview` build APKs for sideloading. Those APKs are not what you upload.
-- `app.json` name `Clubstride Pro`, owner `fracturedorbit1980`, package `com.clubstride.mobile`, version `1.0.0`, `versionCode` `2`, launcher icon, adaptive icon (navy `#0A1630`), and the splash plugin pointed at `assets/brand/`. `userInterfaceStyle` is `dark`, and `expo-system-ui` is installed so that setting applies on Android.
+- `app.json` name `Clubstride Pro`, owner `fracturedorbit1980`, package `com.clubstride.mobile`, version `1.0.1`, `versionCode` `3`, launcher icon, adaptive icon (navy `#0A1630`), and the splash plugin pointed at `assets/brand/`. `userInterfaceStyle` is `dark`, and `expo-system-ui` is installed so that setting applies on Android.
 - The only permission the app uses is `INTERNET` (Supabase, opening the privacy policy). Location, storage, overlay, vibrate, notifications, boot, and the advertising id are blocked. There is no push implementation and no boot receiver.
 - Settings → **Delete account** calls `delete_user_account()`. Settings, Sign in, and Create an account link the privacy policy. Settings also links the web deletion page.
 - Store copy is in `store/listing.md` and `store/data-safety.md`.
@@ -82,7 +82,7 @@ Local Metro does not see EAS variables. Copy `.env.example` to `.env` (gitignore
 eas build -p android --profile production
 ```
 
-The first production build finished on EAS: versionName `1.0.0`, versionCode `2`. Build page: https://expo.dev/accounts/fracturedorbit1980/projects/clubstride-mobile/builds/bdf6eb1b-26f4-4201-8701-f695d4694a77. `autoIncrement` bumps `android.versionCode` in `app.json` before each later production build. Commit that bump before the next one. Two uploads with the same versionCode cannot both be on a Play track.
+The first production build finished on EAS: versionName `1.0.0`, versionCode `2`. Build page: https://expo.dev/accounts/fracturedorbit1980/projects/clubstride-mobile/builds/bdf6eb1b-26f4-4201-8701-f695d4694a77. The next upload is versionName `1.0.1`, versionCode `3`. `autoIncrement` bumps `android.versionCode` in `app.json` before each later production build. Commit that bump before the next one. Two uploads with the same versionCode cannot both be on a Play track.
 
 Do not pass `--auto-submit`. There is no Play app and no service-account JSON yet, so `eas submit` cannot succeed.
 
@@ -166,7 +166,7 @@ Do not put the production club password in the console.
 
 - [x] `extra.eas.projectId` is committed for `@fracturedorbit1980/clubstride-mobile`. Do not point it at `robert-delport`.
 - [x] `eas env:list --environment production` shows `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`, and neither value is a `service_role` key.
-- [x] The production `.aab` (versionCode `2`) finished on EAS. Commit any later `versionCode` bump before the next production build.
+- [x] The production `.aab` (versionCode `2`) finished on EAS. The next upload uses versionCode `3`. Commit any later `versionCode` bump before the next production build.
 - [x] EAS holds the Android upload keystore. Play App Signing is still to be turned on in Play Console.
 - [ ] Merged permissions are only `INTERNET` plus `tools:node="remove"` for the blocked list.
 - [ ] App name in Play is `Clubstride Pro`. Package is `com.clubstride.mobile`.

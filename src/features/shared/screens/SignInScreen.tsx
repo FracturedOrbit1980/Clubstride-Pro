@@ -20,6 +20,8 @@ interface SignInScreenProps {
   tier?: AppMode | undefined;
 }
 
+const emailLooksValid = (email: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
 export const SignInScreen: React.FC<SignInScreenProps> = ({ onCreateAccount, onForgotPassword, onBack, tier }) => {
   const { signIn, signInWithGoogle, googleAvailable, linkError, clearLinkError } = useAuth();
   const [email, setEmail] = useState('');
@@ -32,6 +34,10 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({ onCreateAccount, onF
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail || !password) {
       setError('Enter your email and password.');
+      return;
+    }
+    if (!emailLooksValid(cleanEmail)) {
+      setError('Enter a valid email address.');
       return;
     }
     setBusy('password');
@@ -83,7 +89,12 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({ onCreateAccount, onF
         onSubmitEditing={() => void submit()}
       />
 
-      <Pressable accessibilityRole="button" onPress={onForgotPassword} style={authStyles.forgot}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Forgot password"
+        onPress={onForgotPassword}
+        style={authStyles.forgot}
+      >
         <Text style={authStyles.forgotLabel}>Forgot password?</Text>
       </Pressable>
 

@@ -6,12 +6,13 @@ import type { AppMode } from '../appMode';
 
 interface ForgotPasswordScreenProps {
   onBack: () => void;
+  onPreview?: () => void;
   tier?: AppMode | undefined;
 }
 
 const emailLooksValid = (email: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
-export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({ onBack, tier }) => {
+export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({ onBack, onPreview, tier }) => {
   const { requestPasswordReset } = useAuth();
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
@@ -83,6 +84,11 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({ onBa
         <Text style={authStyles.muted}>Remembered it?</Text>
         <LinkButton label="Back to sign in" onPress={onBack} />
       </View>
+      {onPreview ? (
+        <View style={authStyles.linkRow}>
+          <LinkButton label="Back to preview" onPress={onPreview} />
+        </View>
+      ) : null}
     </AuthScreen>
   );
 };

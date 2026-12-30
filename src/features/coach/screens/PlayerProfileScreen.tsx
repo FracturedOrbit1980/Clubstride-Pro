@@ -760,7 +760,8 @@ export const PlayerProfileScreen: React.FC<{
                     setSaveNotice(null);
                   }}
                   placeholder="What is working, and what comes next?"
-                  placeholderTextColor={ci.color.muted}
+                  placeholderTextColor={ci.color.disabledText}
+                  accessibilityLabel="Feedback for the family"
                   multiline
                   maxLength={2000}
                   style={styles.notesInput}
