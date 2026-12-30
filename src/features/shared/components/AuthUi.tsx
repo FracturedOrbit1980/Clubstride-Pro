@@ -14,25 +14,31 @@ import { StatusBar } from 'expo-status-bar';
 import { ci } from '../ci';
 import type { AppMode } from '../appMode';
 import { BrandLockup } from './BrandLockup';
+import { useAppLayout } from '../layout';
 
 /** Signing in is one door for both products, so it wears the identity this device is set to. */
-export const AuthScreen: React.FC<{ children: React.ReactNode; tier?: AppMode | undefined }> = ({ children, tier = 'pro' }) => (
-  <KeyboardAvoidingView
-    style={authStyles.flex}
-    behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-    keyboardVerticalOffset={Platform.OS === 'android' ? 24 : 0}
-  >
-    <StatusBar style="light" />
-    <ScrollView
-      contentContainerStyle={authStyles.screen}
-      keyboardShouldPersistTaps="handled"
-      contentInsetAdjustmentBehavior="automatic"
+export const AuthScreen: React.FC<{ children: React.ReactNode; tier?: AppMode | undefined }> = ({ children, tier = 'pro' }) => {
+  const layout = useAppLayout();
+  return (
+    <KeyboardAvoidingView
+      style={authStyles.flex}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'android' ? 24 : 0}
     >
-      <BrandLockup size={32} tier={tier} />
-      {children}
-    </ScrollView>
-  </KeyboardAvoidingView>
-);
+      <StatusBar style="light" />
+      <ScrollView
+        contentContainerStyle={[authStyles.screen, { paddingHorizontal: layout.gutter }]}
+        keyboardShouldPersistTaps="handled"
+        contentInsetAdjustmentBehavior="automatic"
+      >
+        <View style={[authStyles.authColumn, { maxWidth: layout.desktop ? 480 : layout.tablet ? 520 : '100%' }]}>
+          <BrandLockup size={32} tier={tier} />
+          {children}
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+};
 
 interface AuthFieldProps extends TextInputProps {
   label: string;
@@ -145,6 +151,7 @@ export const authStyles = {
     maxWidth: 460,
     alignSelf: 'center',
   },
+  authColumn: { width: '100%', alignSelf: 'center', gap: 12 },
   title: { color: ci.color.text, fontSize: 24, fontWeight: '800' },
   subtitle: { color: ci.color.muted, fontSize: 14, lineHeight: 20, marginBottom: 6 },
   field: { gap: 5 },

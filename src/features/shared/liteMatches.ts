@@ -371,8 +371,8 @@ export function cloudMatches(roster: LiteRoster, data: unknown): LiteMatches {
       const eventId = uuid(row.id);
       allEventIds.push(eventId);
       const actor = litePlayer(row.actor_player_id);
-      const second = row.second_player_id === null ? null : litePlayer(row.second_player_id);
-      const link = row.link_event_id === null ? null : uuid(row.link_event_id);
+      const second = row.second_player_id == null ? null : litePlayer(row.second_player_id);
+      const link = row.link_event_id == null ? null : uuid(row.link_event_id);
       const kind = row.kind;
       if (kind !== 'goal' && kind !== 'assist' && kind !== 'substitution' && kind !== 'card_yellow' && kind !== 'card_red') return fail('cloud event kind');
       if ((kind === 'assist' && (!link || link === eventId)) || (kind === 'substitution' && (!second || second.proId === actor.proId))) fail('cloud event references');

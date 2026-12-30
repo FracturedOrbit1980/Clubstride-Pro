@@ -26,6 +26,9 @@ export interface MatchDraft extends DraftMeta {
   teamGoals: number;
   opponentGoals: number;
   endedAt: string | null;
+  kickoffAt?: string | null;
+  venue?: string | null;
+  homeAway?: 'home' | 'away' | null;
 }
 
 export interface LineupEntry {
@@ -100,6 +103,9 @@ export function queueMatch(queue: SyncQueue, draft: MatchDraft): boolean {
       opponent_goals: draft.opponentGoals,
       ended_at: draft.endedAt,
       recorded_at: draft.recordedAt,
+      kickoff_at: draft.kickoffAt ?? null,
+      venue: draft.venue ?? null,
+      home_away: draft.homeAway ?? null,
     },
   };
   return queue.enqueue(input);

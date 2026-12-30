@@ -7,6 +7,7 @@ import { cacheKey, readCache, writeCache } from '../attendance/cache';
 import { ci } from '../../shared/ci';
 import { DEMO_DRILLS, DEMO_USER_ID } from '../../shared/demo';
 import { useClubRoster } from '../../shared/ClubRosterProvider';
+import { useAppLayout } from '../../shared/layout';
 import { TrainingDaysCard } from '../components/TrainingDaysCard';
 import {
   DIFFICULTY_BANDS,
@@ -66,6 +67,7 @@ export const SetupScreen: React.FC<{ onOpenAttendance: () => void }> = ({ onOpen
     () => filterDrillLibrary(DRILL_LIBRARY, band, category, libraryQuery),
     [band, category, libraryQuery],
   );
+  const layout = useAppLayout();
 
   const persistDrills = async (next: Drill[]): Promise<string | null> => {
     if (!userId || !teamId) return 'Not signed in, so the drills were not saved on this phone.';
@@ -230,7 +232,7 @@ export const SetupScreen: React.FC<{ onOpenAttendance: () => void }> = ({ onOpen
   // can tell a coach they already run this one is its name.
   const squadNames = new Set(drills.map(drill => drill.name.trim().toLowerCase()));
 
-  if (pane.kind === 'run') {
+  if (pane.kind === 'run' && !layout.split) {
     return <DrillTimerScreen drill={pane.drill} onBack={() => setPane({ kind: 'list' })} />;
   }
 
@@ -247,7 +249,7 @@ export const SetupScreen: React.FC<{ onOpenAttendance: () => void }> = ({ onOpen
     );
   }
 
-  return (
+  const list = (
     <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
       <View style={styles.header}>
         <Text style={styles.title}>Training</Text>
@@ -428,6 +430,26 @@ export const SetupScreen: React.FC<{ onOpenAttendance: () => void }> = ({ onOpen
       {drillNotice ? <Text style={styles.notice}>{drillNotice}</Text> : null}
     </ScrollView>
   );
+
+  if (layout.split) {
+    return (
+      <View style={styles.split}>
+        <View style={styles.splitList}>{list}</View>
+        <View style={styles.splitDetail}>
+          {pane.kind === 'run' ? (
+            <DrillTimerScreen drill={pane.drill} onBack={() => setPane({ kind: 'list' })} />
+          ) : (
+            <View style={styles.card}>
+              <Text style={styles.title}>Drill detail</Text>
+              <Text style={styles.meta}>Open a library drill to see its diagram, coaching points and timer beside this list.</Text>
+            </View>
+          )}
+        </View>
+      </View>
+    );
+  }
+
+  return list;
 };
 
 const styles = {
@@ -473,4 +495,7 @@ const styles = {
   chipOn: { backgroundColor: ci.color.accent },
   chipLabel: { color: ci.color.primary, fontSize: 13, fontWeight: '700' },
   chipLabelOn: { color: ci.color.onAccent },
+  split: { flex: 1, flexDirection: 'row' },
+  splitList: { flex: 1, minWidth: 0, borderRightWidth: 1, borderRightColor: ci.color.border },
+  splitDetail: { flex: 1.15, minWidth: 0, padding: 12 },
 } as const;

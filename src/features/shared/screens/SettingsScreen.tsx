@@ -10,6 +10,7 @@ import { isShareCode, normaliseShareCode } from '../../coach/player/shareCode';
 import { ci } from '../ci';
 import type { AppMode } from '../appMode';
 import { useClubRoster } from '../ClubRosterProvider';
+import { JoinInviteCard } from '../components/JoinInviteCard';
 
 type Phase = 'idle' | 'confirming' | 'deleting' | 'failed';
 
@@ -145,6 +146,14 @@ export const SettingsScreen: React.FC<{
         </Text>
         {modeError ? <Text style={styles.modeError}>{modeError}</Text> : null}
       </View>
+
+      {preview ? null : (
+        <JoinInviteCard
+          signedIn
+          title="Join a squad with an invite"
+          body="Enter a coach or parent code from a manager. A parent code also links the children named on it."
+        />
+      )}
 
       <TrainingDaysCard />
 

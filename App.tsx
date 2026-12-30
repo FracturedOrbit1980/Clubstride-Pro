@@ -9,9 +9,14 @@ import { PlayerProfileScreen } from './src/features/coach/screens/PlayerProfileS
 import { SetupScreen } from './src/features/coach/screens/SetupScreen';
 import { SharedProfileScreen } from './src/features/coach/screens/SharedProfileScreen';
 import { SquadScreen } from './src/features/coach/screens/SquadScreen';
+import { MatchDayScreen } from './src/features/coach/screens/MatchDayScreen';
 import { ParentOverviewScreen } from './src/features/parent/screens/ParentOverviewScreen';
 import type { SquadPlayerRow } from './src/features/coach/attendance/squad';
 import { shareCodeFromUrl } from './src/features/coach/player/shareCode';
+import { inviteCodeFromUrl } from './src/features/shared/inviteCodes';
+import { readPendingInvite, redeemInvite, savePendingInvite } from './src/features/shared/invites';
+import { ScreenFrame } from './src/features/shared/components/ScreenFrame';
+import { useAppLayout } from './src/features/shared/layout';
 import { loadAppMode, saveAppMode, type AppMode } from './src/features/shared/appMode';
 import { ForgotPasswordScreen } from './src/features/shared/screens/ForgotPasswordScreen';
 import { ResetPasswordScreen } from './src/features/shared/screens/ResetPasswordScreen';
@@ -53,8 +58,9 @@ type RootView = ProTab | 'lite' | 'player';
 type AuthView = 'signIn' | 'signUp' | 'forgot';
 
 const Root: React.FC = () => {
-  const { status, recovery, preview: authPreview, user } = useAuth();
+  const { status, recovery, preview: authPreview, user, refreshProfile } = useAuth();
   const { membership, local, preview, previewPlayers, revision, warning } = useClubRoster();
+  const layout = useAppLayout();
   const rosterScope = `${local?.installationId ?? (authPreview ? 'demo' : 'cloud')}|${user?.id ?? ''}|${membership?.teamId ?? ''}|${membership?.role ?? ''}`;
   const previousScope = useRef(rosterScope);
   const [playerScope, setPlayerScope] = useState('');
@@ -129,6 +135,41 @@ const Root: React.FC = () => {
   useEffect(() => {
     if (status !== 'signedOut') setShowAuth(false);
   }, [status]);
+
+  useEffect(() => {
+    const takeInvite = async (raw: string | null): Promise<void> => {
+      const code = raw ? inviteCodeFromUrl(raw) : null;
+      if (!code) return;
+      await savePendingInvite(code);
+      if (status === 'signedOut') setShowAuth(true);
+    };
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      void takeInvite(window.location.href);
+    } else {
+      void Linking.getInitialURL().then(url => takeInvite(url ?? null));
+    }
+    const subscription = Linking.addEventListener('url', ({ url }) => {
+      void takeInvite(url);
+    });
+    return () => subscription.remove();
+  }, [status]);
+
+  useEffect(() => {
+    if (status !== 'ready' || !user) return;
+    let alive = true;
+    void (async () => {
+      const pending = await readPendingInvite();
+      if (!pending || !alive) return;
+      const result = await redeemInvite(pending);
+      if (!alive) return;
+      if (!result.error) {
+        await refreshProfile();
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [refreshProfile, status, user]);
 
   const changeMode = async (next: AppMode): Promise<string | null> => {
     setMode(next);
@@ -219,95 +260,139 @@ const Root: React.FC = () => {
   const openPlayer = (next: SquadPlayerRow): void => {
     setPlayerScope(rosterScope);
     setPlayer(next);
-    setView('player');
+    if (!layout.split) setView('player');
   };
+
+  const tabs = isParent ? PARENT_TABS : isManager ? MANAGER_TABS : COACH_TABS;
+  const showSplitPlayer = layout.split && selectedPlayer && (view === homeView || view === 'player');
 
   return (
     <View style={styles.screen}>
       <StatusBar style="light" />
       {preview ? null : <SyncStatusBanner />}
       {mode === 'lite' && view === 'lite' ? (
-        <LiteWeekScreen key={rosterScope} onOpenSettings={() => setView('settings')} onSwitchToPro={() => void changeMode('pro')} />
+        <ScreenFrame>
+          <LiteWeekScreen key={rosterScope} onOpenSettings={() => setView('settings')} onSwitchToPro={() => void changeMode('pro')} />
+        </ScreenFrame>
       ) : null}
       {mode === 'lite' && view === 'settings' ? (
-        <SettingsScreen
-          key={rosterScope}
-          mode={mode}
-          onModeChange={changeMode}
-          onOpenLite={() => setView('lite')}
-          onSignIn={authPreview ? () => setShowAuth(true) : undefined}
-          onOpenSharedProfile={openSharedCode}
-        />
+        <ScreenFrame>
+          <SettingsScreen
+            key={rosterScope}
+            mode={mode}
+            onModeChange={changeMode}
+            onOpenLite={() => setView('lite')}
+            onSignIn={authPreview ? () => setShowAuth(true) : undefined}
+            onOpenSharedProfile={openSharedCode}
+          />
+        </ScreenFrame>
       ) : null}
       {mode === 'pro' ? (
-        <>
-          <View style={styles.proHeader}>
-            <BrandLockup size={24} onPress={() => void changeMode('lite')} accessibilityLabel="Switch to Lite view" />
-            <View style={styles.headerActions}>
-              <Pressable
-                style={styles.headerChip}
-                onPress={() => void changeMode('lite')}
-                accessibilityRole="button"
-                accessibilityLabel="Switch to Lite view"
-              >
-                <Text style={styles.headerChipLabel}>Lite</Text>
-              </Pressable>
-              {authPreview ? (
-                <Pressable
-                  style={styles.headerSignIn}
-                  onPress={() => setShowAuth(true)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Sign in"
-                >
-                  <Text style={styles.headerSignInLabel}>Sign in</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          </View>
-          {authPreview && !local ? (
-            <View style={styles.previewBanner}>
-              <Text style={styles.previewTitle}>Sample squad</Text>
-              <Text style={styles.previewBody}>
-                You are looking at Clubstride FC, a sample bundled with the app. Sign in to manage your own club.
-              </Text>
-            </View>
+        <View style={[styles.proShell, layout.sideNav && styles.proShellWide]}>
+          {layout.sideNav ? (
+            <TabBar
+              rail
+              active={activeTab}
+              tabs={tabs}
+              onChange={setView}
+            />
           ) : null}
-          <View style={styles.tabBody}>
-            {isParent ? (
-              view === 'family' ? <ParentOverviewScreen key={rosterScope} onOpenChild={openPlayer} /> : null
-            ) : (
-              <>
-                {view === 'squad' ? <SquadScreen key={rosterScope} onOpenPlayer={openPlayer} /> : null}
-                {view === 'register' ? <AttendanceScreen key={rosterScope} onOpenSetup={() => setView('training')} /> : null}
-                {view === 'training' ? <SetupScreen key={rosterScope} onOpenAttendance={() => setView('register')} /> : null}
-                {view === 'club' ? <ClubAdminScreen key={rosterScope} onOpenPlayer={openPlayer} /> : null}
-              </>
+          <View style={styles.proMain}>
+            <View style={[styles.proHeader, { maxWidth: layout.contentMax, width: '100%', alignSelf: 'center' }]}>
+              <BrandLockup size={24} onPress={() => void changeMode('lite')} accessibilityLabel="Switch to Lite view" />
+              <View style={styles.headerActions}>
+                <Pressable
+                  style={styles.headerChip}
+                  onPress={() => void changeMode('lite')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Switch to Lite view"
+                >
+                  <Text style={styles.headerChipLabel}>Lite</Text>
+                </Pressable>
+                {authPreview ? (
+                  <Pressable
+                    style={styles.headerSignIn}
+                    onPress={() => setShowAuth(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Sign in"
+                  >
+                    <Text style={styles.headerSignInLabel}>Sign in</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+            {authPreview && !local ? (
+              <View style={styles.previewBanner}>
+                <Text style={styles.previewTitle}>Sample squad</Text>
+                <Text style={styles.previewBody}>
+                  You are looking at Clubstride FC, a sample bundled with the app. Sign in to manage your own club.
+                </Text>
+              </View>
+            ) : null}
+            <ScreenFrame>
+              <View style={styles.tabBody}>
+                {isParent ? (
+                  view === 'family' || (layout.split && view === 'player') ? (
+                    <View style={styles.pane}><ParentOverviewScreen key={rosterScope} onOpenChild={openPlayer} /></View>
+                  ) : null
+                ) : (
+                  <>
+                    {view === 'squad' || (layout.split && view === 'player') ? (
+                      <View style={styles.pane}><SquadScreen key={rosterScope} onOpenPlayer={openPlayer} selectedId={selectedPlayer?.id ?? null} /></View>
+                    ) : null}
+                    {view === 'register' ? <View style={styles.pane}><AttendanceScreen key={rosterScope} onOpenSetup={() => setView('training')} /></View> : null}
+                    {view === 'training' ? <View style={styles.pane}><SetupScreen key={rosterScope} onOpenAttendance={() => setView('register')} /></View> : null}
+                    {view === 'match' ? <View style={styles.pane}><MatchDayScreen key={rosterScope} /></View> : null}
+                    {view === 'club' ? <View style={styles.pane}><ClubAdminScreen key={rosterScope} onOpenPlayer={openPlayer} /></View> : null}
+                  </>
+                )}
+                {showSplitPlayer && selectedPlayer ? (
+                  <View style={styles.splitProfile}>
+                    <PlayerProfileScreen
+                      key={`${rosterScope}|${selectedPlayer.id}`}
+                      player={selectedPlayer}
+                      backLabel={isParent ? 'Family' : 'Squad'}
+                      embedded
+                      onBack={() => {
+                        setPlayer(null);
+                        setView(homeView);
+                      }}
+                    />
+                  </View>
+                ) : null}
+                {view === 'player' && selectedPlayer && !layout.split ? (
+                  <View style={styles.pane}>
+                    <PlayerProfileScreen
+                      key={`${rosterScope}|${selectedPlayer.id}`}
+                      player={selectedPlayer}
+                      backLabel={isParent ? 'Family' : 'Squad'}
+                      onBack={() => setView(homeView)}
+                    />
+                  </View>
+                ) : null}
+                {view === 'settings' ? (
+                  <View style={styles.pane}>
+                    <SettingsScreen
+                      key={rosterScope}
+                      mode={mode}
+                      onModeChange={changeMode}
+                      onOpenLite={() => setView('lite')}
+                      onSignIn={authPreview ? () => setShowAuth(true) : undefined}
+                      onOpenSharedProfile={openSharedCode}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            </ScreenFrame>
+            {layout.sideNav ? null : (
+              <TabBar
+                active={activeTab}
+                tabs={tabs}
+                onChange={setView}
+              />
             )}
-            {view === 'player' && selectedPlayer ? (
-              <PlayerProfileScreen
-                key={`${rosterScope}|${selectedPlayer.id}`}
-                player={selectedPlayer}
-                backLabel={isParent ? 'Family' : 'Squad'}
-                onBack={() => setView(homeView)}
-              />
-            ) : null}
-            {view === 'settings' ? (
-              <SettingsScreen
-                key={rosterScope}
-                mode={mode}
-                onModeChange={changeMode}
-                onOpenLite={() => setView('lite')}
-                onSignIn={authPreview ? () => setShowAuth(true) : undefined}
-                onOpenSharedProfile={openSharedCode}
-              />
-            ) : null}
           </View>
-          <TabBar
-            active={activeTab}
-            tabs={isParent ? PARENT_TABS : isManager ? MANAGER_TABS : COACH_TABS}
-            onChange={setView}
-          />
-        </>
+        </View>
       ) : null}
     </View>
   );
@@ -326,9 +411,14 @@ const App: React.FC = () => (
 export default App;
 
 const topInset = Platform.OS === 'android' ? (RNStatusBar.currentHeight ?? 24) + 4 : Platform.OS === 'ios' ? 48 : 8;
+const bottomInset = Platform.OS === 'ios' ? 12 : 0;
 
 const styles = {
-  screen: { flex: 1, backgroundColor: ci.color.background, paddingTop: topInset },
+  screen: { flex: 1, backgroundColor: ci.color.background, paddingTop: topInset, paddingBottom: bottomInset },
+  proShell: { flex: 1 },
+  proShellWide: { flexDirection: 'row' },
+  proMain: { flex: 1, minWidth: 0 },
+  splitProfile: { flex: 1.15, minWidth: 0, borderLeftWidth: 1, borderLeftColor: ci.color.border },
   proHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', paddingHorizontal: 16, paddingBottom: 4, gap: 8 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   headerChip: { minHeight: 44, minWidth: 44, paddingHorizontal: 12, borderRadius: ci.radius.chip, backgroundColor: ci.color.raised, justifyContent: 'center' },
@@ -338,7 +428,8 @@ const styles = {
   previewBanner: { marginHorizontal: 16, marginBottom: 8, padding: 12, borderRadius: ci.radius.card, backgroundColor: ci.color.surface, gap: 4 },
   previewTitle: { color: ci.color.accent, fontSize: 13, fontWeight: '800' },
   previewBody: { color: ci.color.muted, fontSize: 13, lineHeight: 18 },
-  tabBody: { flex: 1 },
+  tabBody: { flex: 1, flexDirection: 'row' },
+  pane: { flex: 1, minWidth: 0 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 10, padding: 24, backgroundColor: ci.color.background },
   title: { color: ci.color.text, fontSize: 18, fontWeight: '800' },
   body: { color: ci.color.muted, fontSize: 14, lineHeight: 20, textAlign: 'center' },
