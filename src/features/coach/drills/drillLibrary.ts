@@ -7,7 +7,8 @@
  * A coach who wants one of these as a squad drill copies it into their list, and from that moment
  * it syncs and edits like anything else the squad owns.
  */
-import type { Drill } from './drills';
+import { clubRecordByName, CLUB_LIBRARY_DRILLS, libraryInfoFromClub } from './clubLibrary';
+import type { Drill, DrillLevel, DrillLibraryInfo } from './drills';
 import type { DrillPlan } from './drillPlan';
 
 const PLANS: Record<string, DrillPlan> = {
@@ -561,15 +562,99 @@ const PLANS: Record<string, DrillPlan> = {
   },
 };
 
-export const DRILL_LIBRARY: Drill[] = [
-  { id: 'lib-drill-rondo', name: 'Rondo 4v2', focus: 'Passing', minutes: 15, notes: null, plan: PLANS.rondo! },
-  { id: 'lib-drill-gates', name: 'First-Touch Gates', focus: 'First touch', minutes: 12, notes: null, plan: PLANS.gates! },
-  { id: 'lib-drill-wall', name: 'Wall Pass and Go', focus: 'Passing', minutes: 12, notes: null, plan: PLANS.wall! },
-  { id: 'lib-drill-overlap', name: '2v1 Overlap to Goal', focus: 'Attacking', minutes: 15, notes: null, plan: PLANS.overlap! },
-  { id: 'lib-drill-press', name: 'Pressing Trigger 3v3', focus: 'Pressing', minutes: 12, notes: null, plan: PLANS.press! },
-  { id: 'lib-drill-shuttle', name: 'T-Shuttle Agility', focus: 'Agility', minutes: 8, notes: null, plan: PLANS.shuttle! },
-  { id: 'lib-drill-cross', name: 'Cross and Finish', focus: 'Finishing', minutes: 15, notes: null, plan: PLANS.cross! },
-  { id: 'lib-drill-buildout', name: 'Build-Out Play 4v3', focus: 'Playing out from the back', minutes: 18, notes: null, plan: PLANS.buildOut! },
-  { id: 'lib-drill-duel', name: '1v1 Wing Duel to Goal', focus: '1v1 dribbling', minutes: 10, notes: null, plan: PLANS.duel! },
-  { id: 'lib-drill-protect', name: 'Possession 6v3', focus: 'Protecting the ball', minutes: 15, notes: null, plan: PLANS.protect! },
+const builtinInfo = (
+  level: DrillLevel,
+  category: string,
+  focus: string,
+  plan: DrillPlan,
+  extra: Partial<DrillLibraryInfo> = {},
+): DrillLibraryInfo => ({
+  level,
+  category,
+  focus,
+  moment: extra.moment ?? '',
+  type: extra.type ?? 'Practice',
+  age: extra.age ?? '',
+  stage: extra.stage ?? '',
+  players: extra.players ?? '',
+  area: extra.area ?? '',
+  equipment: extra.equipment ?? 'Cones, balls',
+  duration: extra.duration ?? '',
+  workrest: extra.workrest ?? '',
+  purpose: extra.purpose ?? plan.setup,
+  setup: plan.setup,
+  steps: plan.steps,
+  points: plan.points,
+  progression: extra.progression ?? plan.adjust,
+  regression: extra.regression ?? '',
+  mistakes: extra.mistakes ?? '',
+  source: extra.source ?? 'Clubstride coaching library',
+  url: extra.url ?? '',
+});
+
+const fromClub = (name: string): DrillLibraryInfo | null => {
+  const record = clubRecordByName(name);
+  return record ? libraryInfoFromClub(record) : null;
+};
+
+const BUILTIN_LIBRARY: Drill[] = [
+  { id: 'lib-drill-rondo', name: 'Rondo 4v2', focus: 'Passing', minutes: 15, notes: null, plan: PLANS.rondo!, level: 5, library: fromClub('Rondo 4v2') },
+  { id: 'lib-drill-gates', name: 'First-Touch Gates', focus: 'First touch', minutes: 12, notes: null, plan: PLANS.gates!, level: 3, library: fromClub('First-Touch Gates') },
+  { id: 'lib-drill-wall', name: 'Wall Pass and Go', focus: 'Passing', minutes: 12, notes: null, plan: PLANS.wall!, level: 4, library: builtinInfo(4, 'Passing and receiving', 'Passing', PLANS.wall!, { age: 'U9-U12', players: 'Pairs', area: '20 x 20 m', duration: '12 min' }) },
+  { id: 'lib-drill-overlap', name: '2v1 Overlap to Goal', focus: 'Attacking', minutes: 15, notes: null, plan: PLANS.overlap!, level: 5, library: builtinInfo(5, 'Small-sided games', 'Attacking', PLANS.overlap!, { age: 'U11-U14', players: '2 attackers, 1 defender, 1 keeper', area: 'Half pitch', duration: '15 min' }) },
+  { id: 'lib-drill-press', name: 'Pressing Trigger 3v3', focus: 'Pressing', minutes: 12, notes: null, plan: PLANS.press!, level: 6, library: builtinInfo(6, 'Pressing and defending', 'Pressing', PLANS.press!, { age: 'U12-U16', players: '3v3', area: '20 x 15 m', duration: '12 min' }) },
+  { id: 'lib-drill-shuttle', name: 'T-Shuttle Agility', focus: 'Agility', minutes: 8, notes: null, plan: PLANS.shuttle!, level: 2, library: builtinInfo(2, 'Warm-ups and coordination', 'Agility', PLANS.shuttle!, { age: 'U8-U12', players: 'Whole squad', area: '10 x 10 m', duration: '8 min' }) },
+  { id: 'lib-drill-cross', name: 'Cross and Finish', focus: 'Finishing', minutes: 15, notes: null, plan: PLANS.cross!, level: 6, library: builtinInfo(6, 'Finishing', 'Finishing', PLANS.cross!, { age: 'U12-U16', players: 'Wide player and attackers', area: 'Penalty box', duration: '15 min' }) },
+  { id: 'lib-drill-buildout', name: 'Build-Out Play 4v3', focus: 'Playing out from the back', minutes: 18, notes: null, plan: PLANS.buildOut!, level: 10, library: fromClub('Build-Up Play 4v3 from the Back') },
+  { id: 'lib-drill-duel', name: '1v1 Wing Duel to Goal', focus: '1v1 dribbling', minutes: 10, notes: null, plan: PLANS.duel!, level: 5, library: builtinInfo(5, 'Dribbling and 1v1', '1v1 dribbling', PLANS.duel!, { age: 'U10-U14', players: '1v1 plus keeper', area: 'Wing to goal', duration: '10 min' }) },
+  { id: 'lib-drill-protect', name: 'Possession 6v3', focus: 'Protecting the ball', minutes: 15, notes: null, plan: PLANS.protect!, level: 5, library: builtinInfo(5, 'Rondos and possession', 'Protecting the ball', PLANS.protect!, { age: 'U11-U15', players: '6v3', area: '25 x 20 m', duration: '15 min' }) },
 ];
+
+const MERGED_CLUB_NAMES = new Set([
+  'rondo 4v2',
+  'first-touch gates',
+  'build-up play 4v3 from the back',
+]);
+
+/**
+ * The original ten keep their diagrams. The Clubstride Drill Library adds the rest, skipping the
+ * three names that are the same drill already on the list.
+ */
+export const DRILL_LIBRARY: Drill[] = [
+  ...BUILTIN_LIBRARY,
+  ...CLUB_LIBRARY_DRILLS.filter(drill => !MERGED_CLUB_NAMES.has(drill.name.trim().toLowerCase())),
+];
+
+export const DIFFICULTY_BANDS = [
+  { id: 'foundation', label: 'Foundation', min: 1, max: 2 },
+  { id: 'development', label: 'Development', min: 3, max: 4 },
+  { id: 'intermediate', label: 'Intermediate', min: 5, max: 6 },
+  { id: 'advanced', label: 'Advanced', min: 7, max: 8 },
+  { id: 'elite', label: 'Elite', min: 9, max: 10 },
+] as const;
+
+export type DifficultyBandId = (typeof DIFFICULTY_BANDS)[number]['id'];
+
+export const LIBRARY_CATEGORIES: readonly string[] = Array.from(
+  new Set(DRILL_LIBRARY.map(drill => drill.library?.category).filter((value): value is string => !!value)),
+).sort((left, right) => left.localeCompare(right));
+
+export function filterDrillLibrary(
+  drills: readonly Drill[],
+  band: DifficultyBandId | 'all',
+  category: string | 'all',
+  query: string,
+): Drill[] {
+  const needle = query.trim().toLowerCase();
+  const range = DIFFICULTY_BANDS.find(item => item.id === band);
+  return drills.filter(drill => {
+    if (range && (drill.level === null || drill.level < range.min || drill.level > range.max)) return false;
+    if (category !== 'all' && drill.library?.category !== category) return false;
+    if (!needle) return true;
+    const haystack = [drill.name, drill.focus, drill.library?.category, drill.library?.focus, drill.library?.age]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(needle);
+  });
+}

@@ -68,6 +68,8 @@ interface AuthContextValue {
   clearLinkError: () => void;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
+  /** Creates a team this account manages. The backend trigger attaches the manager seat. */
+  createTeam: (name: string) => Promise<string | null>;
 }
 
 interface RawMembershipRow {
@@ -501,6 +503,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!user) return;
         profileLoadedFor.current = null;
         await loadProfile(user.id);
+      },
+      createTeam: async name => {
+        if (!user) return 'Sign in before founding a squad.';
+        const clean = name.trim();
+        if (!clean) return 'Enter a team name.';
+        if (clean.length > 80) return 'Use a shorter team name.';
+        const { error } = await supabase.from('teams').insert({ name: clean, created_by: user.id });
+        if (error) return error.message;
+        profileLoadedFor.current = null;
+        await loadProfile(user.id);
+        return null;
       },
     }),
     [session, user, tier, memberships, status, recovery, linkError, googleAvailable, loadProfile, handleCallbackUrl],

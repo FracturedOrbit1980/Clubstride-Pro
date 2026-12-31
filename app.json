@@ -3,7 +3,7 @@
     "name": "Clubstride Pro",
     "slug": "clubstride-mobile",
     "owner": "fracturedorbit1980",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "scheme": "clubstride",
     "userInterfaceStyle": "dark",
@@ -15,7 +15,7 @@
     },
     "android": {
       "package": "com.clubstride.mobile",
-      "versionCode": 2,
+      "versionCode": 3,
       "predictiveBackGestureEnabled": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/brand/android-icon-foreground.png",

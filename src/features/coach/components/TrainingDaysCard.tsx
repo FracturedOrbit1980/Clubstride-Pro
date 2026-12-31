@@ -245,7 +245,13 @@ export const TrainingDaysCard: React.FC = () => {
       </Text>
 
       {canEdit ? (
-        <Pressable onPress={() => void save()} disabled={!dirty} style={[styles.save, !dirty && styles.saveIdle]}>
+        <Pressable
+          onPress={() => void save()}
+          disabled={!dirty}
+          accessibilityRole="button"
+          accessibilityLabel={dirty ? 'Save training days' : 'Training days already saved'}
+          style={[styles.save, !dirty && styles.saveIdle]}
+        >
           <Text style={[styles.saveLabel, !dirty && styles.saveLabelIdle]}>
             {dirty ? 'Save training days' : 'All saved'}
           </Text>

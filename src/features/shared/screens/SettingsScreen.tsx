@@ -93,11 +93,22 @@ export const SettingsScreen: React.FC<{
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
+    <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
       {mode === 'lite' ? (
         <BrandLockup size={28} tier="lite" onPress={() => void applyMode('pro')} accessibilityLabel="Switch to Pro view" />
       ) : null}
       <Text style={styles.title}>Settings</Text>
+
+      {preview && onSignIn ? (
+        <Pressable
+          style={styles.signIn}
+          onPress={onSignIn}
+          accessibilityRole="button"
+          accessibilityLabel="Sign in"
+        >
+          <Text style={styles.signInLabel}>Sign in to your club</Text>
+        </Pressable>
+      ) : null}
 
       <View style={styles.card}>
         <Text style={styles.label}>Account</Text>
@@ -153,7 +164,7 @@ export const SettingsScreen: React.FC<{
             autoCapitalize="characters"
             autoCorrect={false}
             placeholder="ABCD2345"
-            placeholderTextColor={ci.color.muted}
+            placeholderTextColor={ci.color.disabledText}
             maxLength={16}
             style={styles.codeInput}
             accessibilityLabel="Player report code"
@@ -207,19 +218,13 @@ export const SettingsScreen: React.FC<{
         </Pressable>
       ) : null}
 
-      {preview ? (
-        onSignIn ? (
-          <Pressable style={styles.secondary} onPress={onSignIn}>
-            <Text style={styles.secondaryLabel}>Sign in</Text>
-          </Pressable>
-        ) : null
-      ) : (
+      {preview ? null : (
         <>
-          <Pressable style={styles.secondary} onPress={() => void signOut()} disabled={phase === 'deleting'}>
+          <Pressable style={styles.secondary} onPress={() => void signOut()} disabled={phase === 'deleting'} accessibilityRole="button" accessibilityLabel="Sign out">
             <Text style={styles.secondaryLabel}>Sign out</Text>
           </Pressable>
 
-          <Pressable style={styles.destructive} onPress={() => setPhase('confirming')} disabled={phase === 'deleting'}>
+          <Pressable style={styles.destructive} onPress={() => setPhase('confirming')} disabled={phase === 'deleting'} accessibilityRole="button" accessibilityLabel="Delete account">
             <Text style={styles.destructiveLabel}>Delete account</Text>
           </Pressable>
         </>
@@ -300,6 +305,8 @@ const styles = {
     letterSpacing: 3,
     textAlign: 'center',
   },
+  signIn: { padding: 12, borderRadius: ci.radius.control, backgroundColor: ci.color.primary, alignItems: 'center', minHeight: 46, justifyContent: 'center' },
+  signInLabel: { color: ci.color.onPrimary, fontSize: 15, fontWeight: '800' },
   secondary: { padding: 10, borderRadius: ci.radius.control, backgroundColor: ci.color.raised, alignItems: 'center', minHeight: 44, justifyContent: 'center' },
   secondaryLabel: { color: ci.color.text, fontSize: 15, fontWeight: '700' },
   disabledLabel: { color: ci.color.disabledText },

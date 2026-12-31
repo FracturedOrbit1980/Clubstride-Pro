@@ -411,7 +411,7 @@ export const AttendanceScreen: React.FC<{ onOpenSetup: () => void }> = ({ onOpen
   const isCurrentWeek = weekStart === mondayOf(today);
 
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
+    <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
       <View style={styles.header}>
         <Text style={styles.title}>Register</Text>
         <Text style={styles.headerMeta}>

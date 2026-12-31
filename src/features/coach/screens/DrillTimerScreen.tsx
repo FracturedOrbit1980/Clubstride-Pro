@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { ci } from '../../shared/ci';
+import { DrillLibraryCard } from '../drills/DrillLibraryCard';
 import { DrillPlanCard } from '../drills/DrillPlanCard';
 import {
   drillSeconds,
@@ -70,8 +71,9 @@ export const DrillTimerScreen: React.FC<{ drill: Drill; onBack: () => void }> = 
             {drill.name}
           </Text>
           <Text style={styles.headerMeta}>
-            {drill.focus ? `${drill.focus} - ` : ''}
-            {drill.minutes} min drill
+            {[drill.level ? `Level ${drill.level}` : null, drill.focus, `${drill.minutes} min drill`]
+              .filter(Boolean)
+              .join(' - ')}
           </Text>
         </View>
       </View>
@@ -129,13 +131,17 @@ export const DrillTimerScreen: React.FC<{ drill: Drill; onBack: () => void }> = 
         </View>
       </View>
 
-      {drill.plan ? <DrillPlanCard plan={drill.plan} /> : null}
+      {drill.library ? <DrillLibraryCard info={drill.library} /> : null}
 
-      {!drill.plan && !drill.notes ? (
-        <Text style={styles.empty}>
-          This drill has no diagram yet. The coaching library below the list has ten, each with a
-          picture and the movement playing.
-        </Text>
+      {drill.plan ? <DrillPlanCard plan={drill.plan} diagramOnly={drill.library !== null} /> : null}
+
+      {!drill.plan ? (
+        <View style={styles.card}>
+          <Text style={styles.label}>Diagram</Text>
+          <Text style={styles.empty}>
+            No diagram is drawn for this drill. Use the set-up and steps above on the pitch.
+          </Text>
+        </View>
       ) : null}
 
       {drill.notes ? (

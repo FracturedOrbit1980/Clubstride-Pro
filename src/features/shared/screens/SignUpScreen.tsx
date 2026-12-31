@@ -7,12 +7,14 @@ import type { AppMode } from '../appMode';
 
 interface SignUpScreenProps {
   onBack: () => void;
+  /** Returns to the sample squad without creating an account. */
+  onPreview?: () => void;
   tier?: AppMode | undefined;
 }
 
 const emailLooksValid = (email: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
-export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onBack, tier }) => {
+export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onBack, onPreview, tier }) => {
   const { signUp } = useAuth();
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -140,6 +142,11 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onBack, tier }) => {
         <Text style={authStyles.muted}>Already registered?</Text>
         <LinkButton label="Sign in" onPress={onBack} />
       </View>
+      {onPreview ? (
+        <View style={authStyles.linkRow}>
+          <LinkButton label="Back to preview" onPress={onPreview} />
+        </View>
+      ) : null}
       <Text style={authStyles.muted}>
         A Google account can also be used, from the sign-in screen.
       </Text>
