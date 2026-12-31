@@ -18,3 +18,5 @@ The overall number is the mean of the six card stats that have at least one sour
 Season figures come from completed match data: appearances are matches with minutes above zero, minutes are the recorded playing time, and goals and assists are the match events for that player.
 
 Mental ratings stay on the full profile. They are not folded into the six card stats.
+
+The featured card is drawn with a raised shield, embossed rating, name and stat values, and a foil highlight. On a phone it tilts with device motion when that sensor is available. On web and desktop, moving the pointer or dragging across the card tilts it. Reduce-motion turns the tilt and the opening shine off. Device motion stays on the device and is not stored. Share on web still downloads a card image.

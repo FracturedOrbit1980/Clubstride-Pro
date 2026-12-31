@@ -16,7 +16,8 @@ Match these to what the app does **today**. If a feature changes, revisit.
 Not collected: location, contacts, calendar, SMS,
 call logs, browsing history, search history, app interactions/analytics,
 crash logs, diagnostics, device identifiers for advertising, financial info,
-health info, messages, audio.
+health info, messages, audio, device motion. The player card may tilt with
+the phone's motion sensor. That reading stays on the device and is not stored.
 
 ## Security and handling
 
