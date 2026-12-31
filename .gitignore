@@ -11,6 +11,7 @@ secrets/
 *.aab
 *.apk
 dist/
+public/canvaskit.wasm
 
 # Scratch output from `node scripts/dump-report.mjs`, which writes the sample PDFs for a look.
 tmp/

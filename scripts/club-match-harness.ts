@@ -2,6 +2,7 @@ import { layoutFromSize } from '../src/features/shared/layoutSize';
 import { inviteCodeFromUrl, isInviteCode, parseInviteRows } from '../src/features/shared/inviteCodes';
 import { formatClock, minutesFromEvents, validateFixture } from '../src/features/coach/match/matchDay';
 import { cardOverall, cardStats } from '../src/features/coach/player/cardStats';
+import { cardTier } from '../src/features/coach/player/cardTier';
 
 async function main(): Promise<void> {
   const assert = (label: string, condition: boolean, extra?: unknown): void => {
@@ -47,6 +48,11 @@ async function main(): Promise<void> {
   assert('a top pace rating becomes 99 on the card', stats.find(stat => stat.key === 'PAC')?.value === 99);
   assert('a missing defending rating stays blank', stats.find(stat => stat.key === 'DEF')?.value === null);
   assert('the card overall ignores blank stats', cardOverall(stats) === 50, cardOverall(stats));
+  assert('an unrated card is bronze', cardTier(null) === 'bronze');
+  assert('64 is still bronze', cardTier(64) === 'bronze');
+  assert('65 is silver', cardTier(65) === 'silver');
+  assert('75 is gold', cardTier(75) === 'gold');
+  assert('85 is the Clubstride special', cardTier(85) === 'special');
 }
 
 export const done = main();

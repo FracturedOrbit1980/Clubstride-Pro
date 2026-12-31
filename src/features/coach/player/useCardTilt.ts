@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Platform } from 'react-native';
-
 import { DeviceMotion } from 'expo-sensors';
-import { useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
+import { useFrameCallback, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
 
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
+const SPRING = { damping: 18, stiffness: 120, mass: 0.7 };
 
 export function useReduceMotion(): boolean {
   const [reduced, setReduced] = useState(false);
@@ -40,19 +40,40 @@ export function useReduceMotion(): boolean {
 export function useCardTilt(enabled: boolean): {
   rotateX: SharedValue<number>;
   rotateY: SharedValue<number>;
-  shine: SharedValue<number>;
+  clock: SharedValue<number>;
+  floatY: SharedValue<number>;
   tiltTo: (locationX: number, locationY: number, width: number, height: number) => void;
   release: () => void;
 } {
   const rotateX = useSharedValue(0);
   const rotateY = useSharedValue(0);
-  const shine = useSharedValue(0.35);
+  const clock = useSharedValue(0);
+  const floatY = useSharedValue(0);
   const dragging = useSharedValue(0);
+  const restingX = useSharedValue(0);
+  const restingY = useSharedValue(0);
+
+  useFrameCallback(frame => {
+    if (!enabled) return;
+    const t = frame.timeSinceFirstFrame / 1000;
+    clock.value = t;
+    if (dragging.value === 0) {
+      floatY.value = Math.sin(t * 1.15) * 3.2;
+      if (Math.abs(restingX.value) < 0.2 && Math.abs(restingY.value) < 0.2) {
+        rotateX.value = Math.sin(t * 0.7) * 1.4;
+        rotateY.value = Math.cos(t * 0.55) * 1.8;
+      }
+    } else {
+      floatY.value = 0;
+    }
+  }, enabled);
 
   const release = (): void => {
     dragging.value = 0;
-    rotateX.value = withSpring(0, { damping: 16, stiffness: 140 });
-    rotateY.value = withSpring(0, { damping: 16, stiffness: 140 });
+    restingX.value = 0;
+    restingY.value = 0;
+    rotateX.value = withSpring(0, SPRING);
+    rotateY.value = withSpring(0, SPRING);
   };
 
   const tiltTo = (locationX: number, locationY: number, width: number, height: number): void => {
@@ -60,27 +81,18 @@ export function useCardTilt(enabled: boolean): {
     dragging.value = 1;
     const nx = clamp(locationX / width, 0, 1);
     const ny = clamp(locationY / height, 0, 1);
-    rotateY.value = (nx - 0.5) * 18;
-    rotateX.value = (0.5 - ny) * 14;
-    shine.value = nx;
+    rotateY.value = withSpring((nx - 0.5) * 22, SPRING);
+    rotateX.value = withSpring((0.5 - ny) * 16, SPRING);
   };
 
   useEffect(() => {
     if (!enabled) {
       rotateX.value = 0;
       rotateY.value = 0;
-      shine.value = 0.42;
+      floatY.value = 0;
+      clock.value = 0;
       return;
     }
-
-    shine.value = 0;
-    const started = Date.now();
-    const tick = (): void => {
-      const progress = Math.min(1, (Date.now() - started) / 1100);
-      if (dragging.value === 0) shine.value = progress;
-      if (progress < 1) frame = requestAnimationFrame(tick);
-    };
-    let frame = requestAnimationFrame(tick);
 
     let subscription: { remove: () => void } | null = null;
     let alive = true;
@@ -91,18 +103,20 @@ export function useCardTilt(enabled: boolean): {
         if (dragging.value === 1) return;
         const gravity = sample.accelerationIncludingGravity;
         if (!gravity) return;
-        rotateY.value = clamp(gravity.x * 1.7, -12, 12);
-        rotateX.value = clamp(-gravity.y * 1.15, -10, 10);
-        shine.value = clamp(0.5 + gravity.x / 18, 0, 1);
+        const nextY = clamp(gravity.x * 1.8, -14, 14);
+        const nextX = clamp(-gravity.y * 1.2, -12, 12);
+        restingY.value = nextY;
+        restingX.value = nextX;
+        rotateY.value = withSpring(nextY, SPRING);
+        rotateX.value = withSpring(nextX, SPRING);
       });
     }).catch(() => undefined);
 
     return () => {
       alive = false;
-      cancelAnimationFrame(frame);
       subscription?.remove();
     };
-  }, [dragging, enabled, rotateX, rotateY, shine]);
+  }, [clock, dragging, enabled, floatY, restingX, restingY, rotateX, rotateY]);
 
-  return { rotateX, rotateY, shine, tiltTo, release };
+  return { rotateX, rotateY, clock, floatY, tiltTo, release };
 }

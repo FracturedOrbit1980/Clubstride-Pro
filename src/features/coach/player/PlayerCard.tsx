@@ -1,19 +1,19 @@
-import React, { useId } from 'react';
+import React from 'react';
 import { Image, Platform, Pressable, Text, View, type GestureResponderEvent, type PointerEvent } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import Animated, { useAnimatedProps, useAnimatedStyle } from 'react-native-reanimated';
-import Svg, { ClipPath, Defs, G, LinearGradient as SvgGradient, Path, Rect, Stop } from 'react-native-svg';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { ci } from '../../shared/ci';
 import { useAppLayout } from '../../shared/layout';
 import { pressStyle } from '../../shared/press';
+import { CardSurface } from './CardSurface';
 import { EmbossText } from './EmbossText';
 import { cardOverall, cardStats, type SeasonCardStats } from './cardStats';
+import { cardPalette } from './cardTier';
 import { useCardTilt, useReduceMotion } from './useCardTilt';
 import type { Scores } from './assessment';
 
-const SHIELD = 'M28 8 H292 Q312 8 312 28 V248 Q312 292 250 338 L160 392 L70 338 Q8 292 8 248 V28 Q8 8 28 8 Z';
-const INNER = 'M40 22 H280 Q296 22 296 38 V244 Q296 280 242 320 L160 368 L78 320 Q24 280 24 244 V38 Q24 22 40 22 Z';
-const AnimatedRect = Animated.createAnimatedComponent(Rect);
+const LEFT_STATS = ['PAC', 'SHO', 'PAS'] as const;
+const RIGHT_STATS = ['DRI', 'DEF', 'PHY'] as const;
 
 export const PlayerCard: React.FC<{
   name: string;
@@ -44,150 +44,173 @@ export const PlayerCard: React.FC<{
   const live = variant === 'featured' && !reduceMotion;
   const stats = cardStats(scores);
   const overall = cardOverall(stats);
+  const palette = cardPalette(overall);
   const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]?.toUpperCase() ?? '').join('') || '?';
-  const width = layout.phone ? Math.min(layout.width - 32, 340) : layout.desktop ? 360 : 340;
-  const height = Math.round(width * (photoPending ? 1.66 : 1.58));
+  const width = layout.phone ? Math.min(layout.width - 36, 332) : layout.desktop ? 348 : 332;
+  const height = Math.round(width * (photoPending ? 1.50 : 1.44));
   const badge = teamName.split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]?.toUpperCase() ?? '').join('') || 'CS';
-  const clipId = `card-clip-${useId().replace(/:/g, '')}`;
   const tilt = useCardTilt(live);
+  const showPhoto = Boolean(photoUrl) && !photoPending;
+  const statByKey = Object.fromEntries(stats.map(stat => [stat.key, stat.value]));
 
   const cardStyle = useAnimatedStyle(() => ({
     transform: [
-      { perspective: 900 },
+      { perspective: 980 },
+      { translateY: live ? tilt.floatY.value : 0 },
       { rotateX: `${tilt.rotateX.value}deg` },
       { rotateY: `${tilt.rotateY.value}deg` },
     ],
   }));
+  const edgeStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: tilt.rotateY.value * 0.55 },
+      { translateY: 7 - tilt.rotateX.value * 0.25 },
+    ],
+    opacity: 0.9,
+  }));
+  const shadowStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: -tilt.rotateY.value * 0.8 },
+      { translateY: 16 + tilt.rotateX.value * 0.4 },
+      { scaleX: 1 + Math.abs(tilt.rotateY.value) * 0.004 },
+    ],
+    opacity: 0.38 + Math.abs(tilt.rotateX.value) * 0.008,
+  }));
   const photoStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateX: tilt.rotateY.value * -0.7 },
+      { translateX: tilt.rotateY.value * -0.85 },
       { translateY: tilt.rotateX.value * 0.55 },
     ],
-  }));
-  const statsStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: tilt.rotateY.value * 0.35 },
-      { translateY: tilt.rotateX.value * -0.25 },
-    ],
-  }));
-  const sheenProps = useAnimatedProps(() => ({
-    x: -50 + tilt.shine.value * 300,
   }));
 
   const point = (locationX: number, locationY: number): void => {
     tilt.tiltTo(locationX, locationY, width, height);
   };
 
-  const onPointerMove = (event: PointerEvent): void => {
-    if (!live) return;
-    point(event.nativeEvent.offsetX, event.nativeEvent.offsetY);
-  };
-
-  const onTouchMove = (event: GestureResponderEvent): void => {
-    if (!live) return;
-    point(event.nativeEvent.locationX, event.nativeEvent.locationY);
-  };
-
   return (
-    <View style={[styles.wrap, { width }]} accessibilityLabel={`${name} player card`}>
-      <Animated.View
-        style={[{ width, height }, live ? cardStyle : null]}
-        onPointerMove={onPointerMove}
-        onPointerLeave={tilt.release}
-        onTouchMove={onTouchMove}
-        onTouchEnd={tilt.release}
-        onTouchCancel={tilt.release}
-      >
-        <Svg width={width} height={height} viewBox="0 0 320 400" style={styles.svg}>
-          <Defs>
-            <SvgGradient id={`${clipId}-fill`} x1="0" y1="0" x2="1" y2="1">
-              <Stop offset="0" stopColor="#2A64A8" />
-              <Stop offset="0.38" stopColor="#163868" />
-              <Stop offset="1" stopColor="#071226" />
-            </SvgGradient>
-            <SvgGradient id={`${clipId}-edge`} x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor="#F4FFB0" />
-              <Stop offset="0.45" stopColor="#C8F230" />
-              <Stop offset="1" stopColor="#6E8A12" />
-            </SvgGradient>
-            <SvgGradient id={`${clipId}-foil`} x1="0" y1="0" x2="1" y2="1">
-              <Stop offset="0" stopColor="#FFFFFF" stopOpacity="0.16" />
-              <Stop offset="0.35" stopColor="#C8F230" stopOpacity="0.05" />
-              <Stop offset="0.7" stopColor="#22D3EE" stopOpacity="0.10" />
-              <Stop offset="1" stopColor="#FFFFFF" stopOpacity="0.02" />
-            </SvgGradient>
-            <SvgGradient id={`${clipId}-sheen`} x1="0" y1="0" x2="1" y2="0">
-              <Stop offset="0" stopColor="#FFFFFF" stopOpacity="0" />
-              <Stop offset="0.45" stopColor="#FFFFFF" stopOpacity="0.38" />
-              <Stop offset="0.7" stopColor="#C8F230" stopOpacity="0.22" />
-              <Stop offset="1" stopColor="#FFFFFF" stopOpacity="0" />
-            </SvgGradient>
-            <ClipPath id={clipId}>
-              <Path d={SHIELD} />
-            </ClipPath>
-          </Defs>
-          <Path d={SHIELD} fill="#020814" opacity="0.42" transform="translate(0 10)" />
-          <Path d={SHIELD} fill="#06101F" transform="translate(0 5)" />
-          <Path d={SHIELD} fill={`url(#${clipId}-fill)`} stroke={`url(#${clipId}-edge)`} strokeWidth="5" />
-          <Path d={INNER} fill="none" stroke="rgba(255,255,255,0.28)" strokeWidth="1.5" />
-          <Path d={INNER} fill="none" stroke="rgba(4, 12, 28, 0.55)" strokeWidth="3" transform="translate(0 1.5)" />
-          <Path d={SHIELD} fill={`url(#${clipId}-foil)`} />
-          <G clipPath={`url(#${clipId})`}>
-            <AnimatedRect
-              animatedProps={sheenProps}
-              y={-30}
-              width={78}
-              height={470}
-              fill={`url(#${clipId}-sheen)`}
-              transform="rotate(18 160 200)"
-            />
-          </G>
-        </Svg>
-        <View style={styles.body}>
-          <View style={styles.top}>
-            <View>
-              <EmbossText style={styles.overall}>{overall ?? '–'}</EmbossText>
-              <EmbossText style={styles.pos}>{(position ?? 'Player').slice(0, 3).toUpperCase()}</EmbossText>
-            </View>
-            <View style={styles.club}>
-              <Text style={styles.clubText}>{badge}</Text>
-            </View>
-            <View style={styles.badge}>
-              <EmbossText style={styles.badgeText} highlight="rgba(255,255,255,0.35)" shade="rgba(6,20,43,0.45)">{shirtNumber}</EmbossText>
-            </View>
-          </View>
-          <Animated.View style={[styles.photoWrap, live ? photoStyle : null]}>
-            <LinearGradient colors={['#F4FFB0', '#C8F230', '#6E8A12']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.photoFrame}>
-              {photoUrl && !photoPending ? (
-                <Image source={{ uri: photoUrl }} style={styles.photo} accessibilityLabel={`${name} photo`} />
-              ) : (
-                <View style={styles.silhouette}>
-                  <Text style={styles.initials}>{initials}</Text>
+    <View style={[styles.wrap, { width: width + 18 }]} accessibilityLabel={`${name} player card, ${palette.label}`}>
+      <View style={{ width: width + 18, height: height + 28, alignItems: 'center' }}>
+        <Animated.View style={[styles.shadow, { width: width * 0.86 }, live ? shadowStyle : null]} />
+        <Animated.View
+          style={[{ width, height }, live ? cardStyle : null]}
+          onPointerMove={(event: PointerEvent) => {
+            if (!live) return;
+            point(event.nativeEvent.offsetX, event.nativeEvent.offsetY);
+          }}
+          onPointerLeave={tilt.release}
+          onTouchMove={(event: GestureResponderEvent) => {
+            if (!live) return;
+            point(event.nativeEvent.locationX, event.nativeEvent.locationY);
+          }}
+          onTouchEnd={tilt.release}
+          onTouchCancel={tilt.release}
+        >
+          <Animated.View style={[styles.edge, { width, height, backgroundColor: palette.deep }, live ? edgeStyle : null]} />
+          <CardSurface
+            width={width}
+            height={height}
+            palette={palette}
+            tiltX={tilt.rotateX}
+            tiltY={tilt.rotateY}
+            clock={tilt.clock}
+            live={live}
+          />
+          <View style={styles.body}>
+            <View style={styles.top}>
+              <View style={styles.ratingCol}>
+                <EmbossText
+                  style={[styles.overall, { color: palette.ink }]}
+                  highlight={palette.tier === 'special' ? 'rgba(255,255,255,0.7)' : 'rgba(255,255,255,0.85)'}
+                  shade="rgba(20, 12, 4, 0.55)"
+                  {...(live ? { tiltX: tilt.rotateX, tiltY: tilt.rotateY } : {})}
+                >
+                  {overall ?? '–'}
+                </EmbossText>
+                <EmbossText
+                  style={[styles.pos, { color: palette.ink }]}
+                  highlight="rgba(255,255,255,0.45)"
+                  shade="rgba(20, 12, 4, 0.45)"
+                  {...(live ? { tiltX: tilt.rotateX, tiltY: tilt.rotateY } : {})}
+                >
+                  {(position ?? 'Player').slice(0, 3).toUpperCase()}
+                </EmbossText>
+                <View style={[styles.flag, { borderColor: palette.rim }]} accessibilityLabel="Club pennant">
+                  <View style={[styles.flagStripe, { backgroundColor: ci.color.background }]} />
+                  <View style={[styles.flagStripe, { backgroundColor: ci.color.accent }]} />
+                  <View style={[styles.flagStripe, { backgroundColor: ci.color.primary }]} />
                 </View>
-              )}
-            </LinearGradient>
-          </Animated.View>
-          {photoPending ? <Text style={styles.pending}>Photo waiting for a parent or manager</Text> : null}
-          <View style={styles.nameWrap}>
-            <EmbossText style={styles.name} numberOfLines={2}>{name}</EmbossText>
-          </View>
-          <Text style={styles.team} numberOfLines={1}>{teamName}</Text>
-          <Animated.View style={[styles.stats, live ? statsStyle : null]}>
-            {stats.map(stat => (
-              <View key={stat.key} style={styles.stat}>
-                <EmbossText style={styles.statValue}>{stat.value ?? '–'}</EmbossText>
-                <Text style={styles.statKey}>{stat.key}</Text>
+                <View style={[styles.club, { borderColor: palette.rim, backgroundColor: palette.ribbon }]}>
+                  <Text style={[styles.clubText, { color: palette.ribbonInk }]}>{badge}</Text>
+                </View>
               </View>
-            ))}
-          </Animated.View>
-          <View style={styles.season}>
-            <Text style={styles.seasonItem}>{season.appearances} apps</Text>
-            <Text style={styles.seasonItem}>{season.minutes} min</Text>
-            <Text style={styles.seasonItem}>{season.goals} goals</Text>
-            <Text style={styles.seasonItem}>{season.assists} assists</Text>
+              <Animated.View style={[styles.photoCol, live ? photoStyle : null]}>
+                <View style={styles.rays} pointerEvents="none">
+                  <LinearGradient colors={['rgba(255,255,255,0.0)', 'rgba(255,255,255,0.28)', 'rgba(255,255,255,0.0)']} start={{ x: 0.1, y: 0 }} end={{ x: 0.9, y: 1 }} style={styles.ray} />
+                  <LinearGradient colors={['rgba(255,255,255,0.0)', 'rgba(200,242,48,0.22)', 'rgba(255,255,255,0.0)']} start={{ x: 0.8, y: 0 }} end={{ x: 0.2, y: 1 }} style={styles.ray} />
+                </View>
+                <View style={[styles.photoMask, { borderColor: palette.rim }]}>
+                  {showPhoto && photoUrl ? (
+                    <Image source={{ uri: photoUrl }} style={styles.photo} accessibilityLabel={`${name} photo`} />
+                  ) : (
+                    <View style={[styles.silhouette, { backgroundColor: palette.deep }]}>
+                      <View style={[styles.head, { backgroundColor: palette.bright }]} />
+                      <View style={[styles.shoulders, { backgroundColor: palette.mid }]} />
+                      <Text style={[styles.initials, { color: palette.ink }]}>{initials}</Text>
+                    </View>
+                  )}
+                  <LinearGradient colors={['transparent', 'rgba(0,0,0,0.28)']} style={styles.vignette} pointerEvents="none" />
+                  <View style={styles.rimLight} pointerEvents="none" />
+                </View>
+              </Animated.View>
+              <View style={[styles.shirt, { backgroundColor: palette.ribbon, borderColor: palette.rim }]}>
+                <Text style={[styles.shirtText, { color: palette.ribbonInk }]}>{shirtNumber}</Text>
+              </View>
+            </View>
+            {photoPending ? <Text style={styles.pending}>Photo waiting for a parent or manager</Text> : null}
+            <View style={[styles.ribbon, { backgroundColor: palette.ribbon, borderColor: palette.rim }]}>
+              <EmbossText
+                style={[styles.name, { color: palette.ribbonInk }]}
+                highlight="rgba(255,255,255,0.45)"
+                shade="rgba(0,0,0,0.55)"
+                numberOfLines={1}
+                {...(live ? { tiltX: tilt.rotateX, tiltY: tilt.rotateY } : {})}
+              >
+                {name}
+              </EmbossText>
+            </View>
+            <Text style={[styles.team, { color: palette.muted }]} numberOfLines={1}>{teamName}</Text>
+            <View style={styles.stats}>
+              <View style={styles.statCol}>
+                {LEFT_STATS.map(key => (
+                  <View key={key} style={styles.statRow}>
+                    <EmbossText style={[styles.statValue, { color: palette.ink }]} {...(live ? { tiltX: tilt.rotateX, tiltY: tilt.rotateY } : {})}>
+                      {statByKey[key] ?? '–'}
+                    </EmbossText>
+                    <EmbossText style={[styles.statKey, { color: palette.muted }]} mode="deboss" highlight="rgba(255,255,255,0.28)" shade="rgba(0,0,0,0.35)">
+                      {key}
+                    </EmbossText>
+                  </View>
+                ))}
+              </View>
+              <View style={styles.statCol}>
+                {RIGHT_STATS.map(key => (
+                  <View key={key} style={styles.statRow}>
+                    <EmbossText style={[styles.statValue, { color: palette.ink }]} {...(live ? { tiltX: tilt.rotateX, tiltY: tilt.rotateY } : {})}>
+                      {statByKey[key] ?? '–'}
+                    </EmbossText>
+                    <EmbossText style={[styles.statKey, { color: palette.muted }]} mode="deboss" highlight="rgba(255,255,255,0.28)" shade="rgba(0,0,0,0.35)">
+                      {key}
+                    </EmbossText>
+                  </View>
+                ))}
+              </View>
+            </View>
+            <Text style={[styles.season, { color: palette.muted }]}>
+              {season.appearances} apps · {season.minutes} min · {season.goals} goals · {season.assists} assists
+            </Text>
           </View>
-        </View>
-      </Animated.View>
+        </Animated.View>
+      </View>
       {onShare ? (
         <Pressable onPress={onShare} accessibilityRole="button" accessibilityLabel={`Share ${name}'s card`} style={state => pressStyle(styles.share, state)}>
           <Text style={styles.shareLabel}>Share card</Text>
@@ -200,30 +223,40 @@ export const PlayerCard: React.FC<{
 
 const styles = {
   wrap: { alignSelf: 'center' as const, gap: 10, paddingBottom: 8 },
-  svg: { position: 'absolute' as const, left: 0, top: 0 },
-  body: { paddingHorizontal: 32, paddingTop: 42, paddingBottom: 52, gap: 5 },
-  top: { flexDirection: 'row' as const, justifyContent: 'space-between' as const, alignItems: 'flex-start' as const },
-  overall: { color: ci.color.accent, fontSize: 36, fontWeight: '800' as const, lineHeight: 38 },
-  pos: { color: ci.color.primary, fontSize: 14, fontWeight: '800' as const, letterSpacing: 1 },
-  club: { minWidth: 44, height: 28, paddingHorizontal: 8, borderRadius: 14, borderWidth: 1, borderColor: ci.color.accent, alignItems: 'center' as const, justifyContent: 'center' as const, backgroundColor: 'rgba(10, 22, 48, 0.35)' },
-  clubText: { color: ci.color.accent, fontSize: 11, fontWeight: '800' as const },
-  badge: { width: 44, height: 44, borderRadius: 22, backgroundColor: ci.color.primary, alignItems: 'center' as const, justifyContent: 'center' as const, borderWidth: 2, borderColor: '#E7FBFF' },
-  badgeText: { color: ci.color.onPrimary, fontSize: 16, fontWeight: '800' as const },
-  photoWrap: { alignItems: 'center' as const },
-  photoFrame: { padding: 3, borderRadius: 18 },
-  photo: { width: 120, height: 140, borderRadius: 14, backgroundColor: ci.color.raised },
-  silhouette: { width: 120, height: 140, borderRadius: 14, backgroundColor: ci.color.raised, alignItems: 'center' as const, justifyContent: 'center' as const },
-  initials: { color: ci.color.text, fontSize: 40, fontWeight: '800' as const },
+  shadow: { position: 'absolute' as const, bottom: 2, height: 18, borderRadius: 40, backgroundColor: '#020814' },
+  edge: { position: 'absolute' as const, left: 0, top: 0, borderRadius: 22 },
+  body: { flex: 1, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 12, gap: 5, justifyContent: 'space-between' as const },
+  top: { flexDirection: 'row' as const, alignItems: 'flex-start' as const, minHeight: 176 },
+  ratingCol: { width: 62, gap: 4 },
+  overall: { fontSize: 40, fontWeight: '800' as const, lineHeight: 42 },
+  pos: { fontSize: 15, fontWeight: '800' as const, letterSpacing: 1.2 },
+  flag: { width: 34, height: 22, borderRadius: 3, borderWidth: 1, overflow: 'hidden' as const, marginTop: 4 },
+  flagStripe: { flex: 1 },
+  club: { width: 34, height: 34, borderRadius: 17, borderWidth: 1.5, alignItems: 'center' as const, justifyContent: 'center' as const, marginTop: 4 },
+  clubText: { fontSize: 10, fontWeight: '800' as const },
+  photoCol: { flex: 1, alignItems: 'center' as const, justifyContent: 'flex-end' as const },
+  rays: { position: 'absolute' as const, top: -6, width: 170, height: 170, alignItems: 'center' as const, opacity: 0.9 },
+  ray: { position: 'absolute' as const, width: 22, height: 170, borderRadius: 20 },
+  photoMask: { width: 148, height: 172, borderRadius: 74, overflow: 'hidden' as const, borderWidth: 2, backgroundColor: 'rgba(0,0,0,0.18)' },
+  photo: { width: 148, height: 172 },
+  silhouette: { flex: 1, alignItems: 'center' as const, justifyContent: 'flex-end' as const, paddingBottom: 18 },
+  head: { width: 46, height: 46, borderRadius: 23, marginBottom: 6, opacity: 0.9 },
+  shoulders: { width: 92, height: 48, borderTopLeftRadius: 46, borderTopRightRadius: 46, opacity: 0.85 },
+  initials: { position: 'absolute' as const, bottom: 10, fontSize: 16, fontWeight: '800' as const },
+  vignette: { position: 'absolute' as const, left: 0, right: 0, bottom: 0, height: 54 },
+  rimLight: { position: 'absolute' as const, top: 8, left: 10, width: 18, height: 70, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.22)' },
+  shirt: { width: 36, height: 36, borderRadius: 18, borderWidth: 1.5, alignItems: 'center' as const, justifyContent: 'center' as const },
+  shirtText: { fontSize: 14, fontWeight: '800' as const },
   pending: { color: ci.color.warning, fontSize: 12, textAlign: 'center' as const },
-  nameWrap: { alignSelf: 'stretch' as const },
-  name: { color: ci.color.text, fontSize: 22, fontWeight: '800' as const, textAlign: 'center' as const },
-  team: { color: ci.color.muted, fontSize: 13, textAlign: 'center' as const },
-  stats: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, justifyContent: 'space-between' as const, gap: 4 },
-  stat: { width: '30%' as const, alignItems: 'center' as const, paddingVertical: 2 },
-  statValue: { color: ci.color.text, fontSize: 18, fontWeight: '800' as const },
-  statKey: { color: ci.color.muted, fontSize: 11, fontWeight: '800' as const },
-  season: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, justifyContent: 'center' as const, gap: 8 },
-  seasonItem: { color: ci.color.primary, fontSize: 12, fontWeight: '700' as const },
+  ribbon: { borderRadius: 6, borderWidth: 1, paddingVertical: 5, paddingHorizontal: 8 },
+  name: { fontSize: 20, fontWeight: '800' as const, textAlign: 'center' as const, letterSpacing: 0.4 },
+  team: { fontSize: 12, textAlign: 'center' as const, fontWeight: '700' as const },
+  stats: { flexDirection: 'row' as const, justifyContent: 'space-between' as const, paddingHorizontal: 10 },
+  statCol: { width: '46%' as const, gap: 3 },
+  statRow: { flexDirection: 'row' as const, alignItems: 'baseline' as const, gap: 8 },
+  statValue: { fontSize: 18, fontWeight: '800' as const, width: 28 },
+  statKey: { fontSize: 13, fontWeight: '800' as const, letterSpacing: 0.6 },
+  season: { fontSize: 11, textAlign: 'center' as const, fontWeight: '700' as const },
   share: { minHeight: 44, borderRadius: ci.radius.control, backgroundColor: ci.color.raised, alignItems: 'center' as const, justifyContent: 'center' as const },
   shareLabel: { color: ci.color.primary, fontSize: 13, fontWeight: '800' as const },
   hint: { color: ci.color.muted, fontSize: 12, textAlign: 'center' as const },
