@@ -13,7 +13,7 @@ export const JoinInviteCard: React.FC<{
   onJoined?: () => void;
 }> = ({
   title = 'Join with an invite',
-  body = 'A manager sends an eight-character code. Redeem it here to join as a coach or as a parent.',
+  body = 'A manager or linked parent sends an eight-character code. Redeem it here to join as a coach, a parent, or a player.',
   signedIn = false,
   onJoined,
 }) => {

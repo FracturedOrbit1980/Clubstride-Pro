@@ -185,11 +185,11 @@ export const ClubRosterProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, [deviceRoster, publish, user]);
 
   const matching = roster && !roster.cloudTeamId && !roster.ownerId
-    ? memberships.filter(m => m.role !== 'parent' && m.teamName === roster.teamName) : [];
-  const parentOnly = !!user && memberships.length > 0 && memberships.every(m => m.role === 'parent');
+    ? memberships.filter(m => m.role !== 'parent' && m.role !== 'player' && m.teamName === roster.teamName) : [];
+  const parentOnly = !!user && memberships.length > 0 && memberships.every(m => m.role === 'parent' || m.role === 'player');
   const selectedClub = !signedOut && status === 'ready'
     ? memberships.find(m => choice === `club:${m.teamId}`) ?? (matching.length === 1 ? matching[0] : null)
-      ?? (parentOnly || (!roster && !sourceWarning) ? memberships.find(m => m.role !== 'parent') ?? memberships[0] : null) ?? null : null;
+      ?? (parentOnly || (!roster && !sourceWarning) ? memberships.find(m => m.role !== 'parent' && m.role !== 'player') ?? memberships[0] : null) ?? null : null;
   const local = selectedClub ? null : roster && !roster.cloudTeamId && !roster.ownerId ? roster : null;
   const membership = selectedClub ?? (local ? localMembership(local) : signedOut && !roster && !sourceWarning ? DEMO_MEMBERSHIP : null);
   const currentScope = selectedClub && user ? `${user.id}:${selectedClub.teamId}:${selectedClub.role}` : '';
@@ -197,7 +197,7 @@ export const ClubRosterProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const dataPreview = !!local || signedOut;
   const players = selectedClub
     ? cloud?.scope === currentScope ? cloud.players
-      : roster?.cloudTeamId === selectedClub.teamId && roster.ownerId === user?.id && roster.readOnly === (selectedClub.role === 'parent') ? roster.players : []
+      : roster?.cloudTeamId === selectedClub.teamId && roster.ownerId === user?.id && roster.readOnly === (selectedClub.role === 'parent' || selectedClub.role === 'player') ? roster.players : []
     : sourceWarning ? [] : local?.players ?? (signedOut && !roster ? DEMO_PLAYERS : []);
 
   const migrateRecords = async (source: LiteRoster, connection: LiteConnection, owner: string): Promise<void> => {
@@ -314,25 +314,25 @@ export const ClubRosterProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         let expected = Platform.OS === 'web' ? window.localStorage.getItem(LITE_ROSTER_KEY) : null;
         const current = expected ? parseLiteRoster(JSON.parse(expected)) : null;
         const bound = current?.cloudTeamId === target.teamId && current.ownerId === owner;
-        const adopting = current && !current.cloudTeamId && !current.ownerId && current.teamName === target.teamName && target.role !== 'parent';
+        const adopting = current && !current.cloudTeamId && !current.ownerId && current.teamName === target.teamName && target.role !== 'parent' && target.role !== 'player';
         let source = bound || adopting ? current! : parseLiteRoster({ version: 1,
           installationId: current?.installationId ?? mintRowId(), teamId: `cloud-${target.teamId}`, teamName: target.teamName,
           revision: new Date().toISOString(), players: [] });
-        if (Platform.OS === 'web' && target.role === 'parent' && (!bound || current?.readOnly !== true)) {
+        if (Platform.OS === 'web' && (target.role === 'parent' || target.role === 'player') && (!bound || current?.readOnly !== true)) {
           source = publish(clubRoster(source, null, target, owner, [], source.revision), expected);
           expected = window.localStorage.getItem(LITE_ROSTER_KEY);
           setCloud({ scope: requestScope, players: [] });
         }
         const key = connectionKey(owner, source);
         let connection: LiteConnection | null = null;
-        if (Platform.OS === 'web' && target.role !== 'parent') {
+        if (Platform.OS === 'web' && target.role !== 'parent' && target.role !== 'player') {
           const stored = window.localStorage.getItem(key);
           if (stored) {
             connection = parseLiteConnection(JSON.parse(stored), source);
             if (!connection || connection.teamId !== target.teamId) throw new Error('The saved squad sync state is unreadable. The squad has been retained.');
           }
         }
-        if (connection && bound && target.role !== 'parent') {
+        if (connection && bound && target.role !== 'parent' && target.role !== 'player') {
           const plan = planLiteSync(source, connection);
           for (const input of plan.inputs) if (!queue.enqueue(input)) throw new Error('The squad update was not queued.');
           connection = plan.next;
@@ -367,7 +367,7 @@ export const ClubRosterProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         if (Platform.OS === 'web') {
           source = clubRoster(source, connection, target, owner, nextPlayers, source.revision);
           const saved = publish(source, expected);
-          if (target.role !== 'parent') window.localStorage.setItem(key, JSON.stringify({ installationId: saved.installationId,
+          if (target.role !== 'parent' && target.role !== 'player') window.localStorage.setItem(key, JSON.stringify({ installationId: saved.installationId,
             liteTeamId: saved.teamId, teamId: target.teamId, revision: saved.revision,
             idMap: Object.fromEntries(saved.players.map(player => [player.id, player.id])), players: saved.players } satisfies LiteConnection));
           window.localStorage.setItem(activeKey(owner), `club:${target.teamId}`);
@@ -375,7 +375,7 @@ export const ClubRosterProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         if (valid()) setWarning(null);
         // One history, both ways: the matches this device recorded go up, and the club's list is
         // written back into the file Lite reads. A parent's scope never carries match data.
-        if (Platform.OS === 'web' && target.role !== 'parent') {
+        if (Platform.OS === 'web' && target.role !== 'parent' && target.role !== 'player') {
           try {
             const historyKey = liteMatchesKey(source);
             const expectedHistory = window.localStorage.getItem(historyKey);
@@ -464,7 +464,7 @@ export const ClubRosterProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     });
   };
   const updatePlayers = (nextPlayers: SquadPlayerRow[]): void => {
-    if (!membership || membership.role === 'parent' || sourceWarning) throw new Error('This squad is read-only.');
+    if (!membership || (membership.role === 'parent' || membership.role === 'player') || sourceWarning) throw new Error('This squad is read-only.');
     // Signed-in Android/iOS writes go through the same outbox as attendance: the phone keeps
     // the squad, and the club receives it when the queue drains.
     if (Platform.OS !== 'web') {
@@ -483,7 +483,7 @@ export const ClubRosterProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         !Number.isInteger(player.shirt_number) || player.shirt_number < 1 || player.shirt_number > 99) throw new Error('Enter a plain-text player name and shirt number from 1 to 99.');
     if (players.some(row => row.id !== player.id && row.shirt_number === player.shirt_number)) throw new Error('That shirt number is already in use.');
     const nextPlayers = [...players.filter(row => row.id !== player.id), { ...player, full_name: player.full_name.trim() }].sort((a, b) => a.shirt_number - b.shirt_number);
-    if (Platform.OS !== 'web' && selectedClub && selectedClub.role !== 'parent') {
+    if (Platform.OS !== 'web' && selectedClub && selectedClub.role !== 'parent' && selectedClub.role !== 'player') {
       const queued = queue.enqueue({
         table: 'players',
         rowId: player.id,
@@ -503,7 +503,7 @@ export const ClubRosterProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     updatePlayers(nextPlayers);
   };
   const deletePlayer = (id: string): void => {
-    if (Platform.OS !== 'web' && selectedClub && selectedClub.role !== 'parent') {
+    if (Platform.OS !== 'web' && selectedClub && selectedClub.role !== 'parent' && selectedClub.role !== 'player') {
       const queued = queue.enqueue({
         table: 'players',
         rowId: id,

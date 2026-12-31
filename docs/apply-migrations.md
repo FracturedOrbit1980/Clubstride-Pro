@@ -32,6 +32,25 @@ SELECT proname FROM pg_proc WHERE proname IN (
 - SECURITY DEFINER RPCs for redeeming invites and for seat, family, and squad-move changes
 - Narrower table policies: managers no longer insert or update `team_members` directly
 
+## Player login, photos, and official cards
+
+Apply these after the invite migration, in this order:
+
+1. `supabase/migrations/20261231120000_player_role_enum.sql` — adds the `player` seat. It must commit before the next file, because Postgres cannot use a new enum value in the same transaction.
+2. `supabase/migrations/20261231121000_player_cards_and_storage.sql` — player accounts, photo approval, official cards, read policies, and private Storage buckets `player-photos` and `official-cards`. Storage paths are `{team_id}/{player_id}/…`, and the policies check that the player belongs to that team.
+
+Confirm:
+
+```sql
+SELECT proname FROM pg_proc WHERE proname IN (
+  'create_player_invite', 'save_player_photo', 'approve_player_photo',
+  'remove_player_photo', 'save_official_card', 'remove_official_card'
+);
+SELECT id, public FROM storage.buckets WHERE id IN ('player-photos', 'official-cards');
+```
+
+Both buckets must stay private. The app reads them with signed URLs.
+
 ## Hosted project
 
 When the club is ready, apply the same files with `supabase db push` or the SQL editor, as the `postgres` role. Do not paste a service-role key into the app.

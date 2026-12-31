@@ -111,7 +111,7 @@ export const SquadScreen: React.FC<{
           <View style={styles.card}>
             <Text style={styles.teamName}>Found your squad</Text>
             <Text style={styles.meta}>
-              This account is not on a team yet. Name the squad you coach, then add players. You become its manager.
+              This account is not on a team yet. A coach can name a squad and become its manager. A player joins with the invite from a manager or parent.
             </Text>
             <TextInput
               style={styles.input}
@@ -128,7 +128,7 @@ export const SquadScreen: React.FC<{
             <JoinInviteCard
               signedIn
               title="Join with an invite"
-              body="If a manager sent you a coach or parent code, enter it here instead of founding a new squad."
+              body="If a manager or parent sent you a coach, parent or player code, enter it here instead of founding a new squad."
             />
             <Pressable
               style={styles.primary}

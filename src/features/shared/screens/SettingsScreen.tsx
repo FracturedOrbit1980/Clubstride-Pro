@@ -151,7 +151,7 @@ export const SettingsScreen: React.FC<{
         <JoinInviteCard
           signedIn
           title="Join a squad with an invite"
-          body="Enter a coach or parent code from a manager. A parent code also links the children named on it."
+          body="Enter a coach, parent or player code. A parent code links the children named on it. A player code opens that player's own card."
         />
       )}
 

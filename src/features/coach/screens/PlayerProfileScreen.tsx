@@ -67,6 +67,11 @@ import {
 import { demoAttendanceSeason, demoMatchLog, previewAssessment, previewShareCode, savePreviewAssessment } from '../../shared/demo';
 import { useClubRoster } from '../../shared/ClubRosterProvider';
 import { ci } from '../../shared/ci';
+import { PlayerCard } from '../player/PlayerCard';
+import { seasonFromRows } from '../player/cardStats';
+import { sharePlayerCard } from '../player/shareCard';
+import { PlayerMediaPanel } from '../components/PlayerMediaPanel';
+import { readPlayerPhoto, signedMediaUrl } from '../player/playerMedia';
 import { touchRows } from '../../shared/touchRows';
 import { useAppLayout } from '../../shared/layout';
 import { savePdf } from '../../shared/pdfExport';
@@ -140,9 +145,34 @@ export const PlayerProfileScreen: React.FC<{
     ? cacheKey('assessment', assessmentUserId, `${teamId}.${player.id}`)
     : null;
   const canEdit = !(preview && warning) && (preview || (teamId !== null && isStaff(teamId)));
+  const isParentViewer = membership?.role === 'parent';
+  const [cardPhotoUrl, setCardPhotoUrl] = useState<string | null>(null);
+  const [cardPhotoPending, setCardPhotoPending] = useState(false);
+  const [cardGoals, setCardGoals] = useState({ goals: 0, assists: 0 });
 
   const [phase, setPhase] = useState<Phase>('loading');
   const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    if (preview || !teamId) return undefined;
+    void (async () => {
+      const photo = await readPlayerPhoto(player.id);
+      const events = await supabase.from('match_events').select('kind, actor_player_id, deleted_at').eq('actor_player_id', player.id);
+      if (!alive) return;
+      setCardPhotoPending(photo?.status === 'pending');
+      setCardPhotoUrl(photo?.status === 'approved' ? await signedMediaUrl('player-photos', photo.path) : null);
+      const rows = events.data ?? [];
+      setCardGoals({
+        goals: rows.filter(row => row.kind === 'goal' && !row.deleted_at).length,
+        assists: rows.filter(row => row.kind === 'assist' && !row.deleted_at).length,
+      });
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [player.id, preview, teamId, reloadKey]);
+
   const [scores, setScores] = useState<Scores>({});
   const [notes, setNotes] = useState('');
   const [savedAt, setSavedAt] = useState<string | null>(null);
@@ -577,6 +607,49 @@ export const PlayerProfileScreen: React.FC<{
         )}
         <Text style={styles.headerMeta}>{membership?.teamName ?? 'Clubstride Pro'}</Text>
       </View>
+
+      {phase === 'ready' ? (
+        <PlayerCard
+          name={player.full_name}
+          shirtNumber={player.shirt_number}
+          position={player.position_tag}
+          teamName={membership?.teamName ?? 'Clubstride'}
+          scores={scores}
+          season={{
+            ...seasonFromRows(player.id, entries.map(entry => ({ player_id: player.id, recorded_seconds: entry.playedSeconds })), []),
+            goals: cardGoals.goals,
+            assists: cardGoals.assists,
+          }}
+          photoUrl={cardPhotoUrl}
+          photoPending={cardPhotoPending}
+          onShare={() => void sharePlayerCard({
+            name: player.full_name,
+            shirtNumber: player.shirt_number,
+            position: player.position_tag,
+            teamName: membership?.teamName ?? 'Clubstride',
+            scores,
+            season: {
+              ...seasonFromRows(player.id, entries.map(entry => ({ player_id: player.id, recorded_seconds: entry.playedSeconds })), []),
+              goals: cardGoals.goals,
+              assists: cardGoals.assists,
+            },
+            photoUrl: cardPhotoUrl,
+          })}
+        />
+      ) : null}
+      {teamId && !preview ? (
+        <PlayerMediaPanel
+          teamId={teamId}
+          playerId={player.id}
+          playerName={player.full_name}
+          canUploadPhoto={canEdit || isParentViewer}
+          canApprovePhoto={isParentViewer || membership?.role === 'manager'}
+          canRemovePhoto={canEdit || isParentViewer}
+          canEditOfficialCard={canEdit}
+          canViewOfficialCard={canEdit || isParentViewer}
+          onChanged={() => setReloadKey(key => key + 1)}
+        />
+      ) : null}
 
       <View style={styles.playerHead}>
         <View style={styles.shirt}>

@@ -10,8 +10,10 @@ Match these to what the app does **today**. If a feature changes, revisit.
 | Name (account holder) | Yes, if provided | No | Account display | Optional |
 | Other user-generated content — squad and player names, shirt numbers, positions | Yes | No | App functionality | Required |
 | Other user-generated content — attendance marks per player per session | Yes | No | App functionality | Required |
+| Photos — player card photo | Yes | No | App functionality | Optional |
+| Files and docs — official registration card, image or PDF | Yes | No | App functionality | Optional |
 
-Not collected: location, contacts, photos or videos, files, calendar, SMS,
+Not collected: location, contacts, calendar, SMS,
 call logs, browsing history, search history, app interactions/analytics,
 crash logs, diagnostics, device identifiers for advertising, financial info,
 health info, messages, audio.
@@ -34,10 +36,18 @@ health info, messages, audio.
 
 ## Children's data
 
-The account holder is an adult coach. The app stores names and attendance of
-players, who may be minors, because that is the club's register. Declare this
-honestly in the free-text fields if Play asks what the user-generated content
-is: "club squad and attendance records entered by an adult coach".
+The account holder may be an adult coach, a parent, or a player invited by a
+manager or linked parent. Most players are minors. The app stores squad names,
+attendance, a player photo, and an official registration card. A photo uploaded
+by a player stays hidden until a linked parent or the manager approves it. A
+parent can remove the photo. Official cards are uploaded only by a coach or
+manager of that team and are visible only to that player, linked parents, and
+staff of the same team. Photos and cards are stored in private buckets, not
+public URLs.
+
+Declare this honestly if Play asks what the user-generated content is: "club
+squad, attendance, player photos and registration cards, including records of
+minors, entered by coaches, parents and invited players".
 
 ## Account deletion scope (what to say if asked)
 

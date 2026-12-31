@@ -2,7 +2,7 @@ import { normaliseShareCode } from '../coach/player/shareCode';
 
 export const INVITE_CODE_PATTERN = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
 
-export type InviteRole = 'coach' | 'parent';
+export type InviteRole = 'coach' | 'parent' | 'player';
 
 export interface TeamInvite {
   id: string;
@@ -57,7 +57,7 @@ export const parseInviteRows = (invites: unknown, links: unknown): TeamInvite[] 
     const raw = item as Record<string, unknown>;
     const id = typeof raw.id === 'string' ? raw.id : '';
     const teamId = typeof raw.team_id === 'string' ? raw.team_id : '';
-    const role = raw.invite_role === 'coach' || raw.invite_role === 'parent' ? raw.invite_role : null;
+    const role = raw.invite_role === 'coach' || raw.invite_role === 'parent' || raw.invite_role === 'player' ? raw.invite_role : null;
     const code = typeof raw.code === 'string' ? raw.code : '';
     const expiresAt = typeof raw.expires_at === 'string' ? raw.expires_at : '';
     if (!id || !teamId || !role || !isInviteCode(code) || !expiresAt) continue;

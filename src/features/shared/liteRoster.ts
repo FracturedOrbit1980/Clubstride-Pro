@@ -86,7 +86,7 @@ export function rosterSnapshot(roster: LiteRoster, players: readonly SquadPlayer
   return {
     version: 1, installationId: roster.installationId, teamId: roster.teamId,
     teamName: club?.membership.teamName ?? roster.teamName, revision,
-    ...(club ? { cloudTeamId: club.membership.teamId, ownerId: club.ownerId, readOnly: club.membership.role === 'parent' }
+    ...(club ? { cloudTeamId: club.membership.teamId, ownerId: club.ownerId, readOnly: club.membership.role === 'parent' || club.membership.role === 'player' }
       : roster.cloudTeamId ? { cloudTeamId: roster.cloudTeamId, ownerId: roster.ownerId, readOnly: roster.readOnly } : {}),
     players: players.map(player => {
       const localId = Object.keys(club?.connection?.idMap ?? {}).find(id => club?.connection?.idMap[id] === player.id);

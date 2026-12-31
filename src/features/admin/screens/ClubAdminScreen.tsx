@@ -248,6 +248,21 @@ export const ClubAdminScreen: React.FC<{
         </>
       ) : null}
       <Text style={styles.meta}>{ratedText(scores)}</Text>
+      {!preview ? (
+        <Pressable onPress={() => void (async () => {
+          setActionError(null);
+          const { data, error } = await supabase.rpc('create_player_invite', { p_player: selected.id, p_expires_hours: 168 });
+          if (error) {
+            setActionError(error.message);
+            return;
+          }
+          const row = Array.isArray(data) ? data[0] : data;
+          const code = row && typeof row === 'object' && 'code' in row ? String((row as { code: unknown }).code) : '';
+          setNotice(code ? `Player invite: ${code}` : 'The player invite was created but no code came back.');
+        })()} accessibilityRole="button" accessibilityLabel={`Invite ${selected.full_name} to a player login`} style={state => pressStyle(styles.outlineButton, state)}>
+          <Text style={styles.outlineLabel}>Invite player login</Text>
+        </Pressable>
+      ) : null}
       <Pressable onPress={() => onOpenPlayer(selected)} accessibilityRole="button" accessibilityLabel={`Open ${selected.full_name}'s full profile`} style={state => pressStyle(styles.outlineButton, state)}>
         <Text style={styles.outlineLabel}>Open full profile</Text>
       </Pressable>

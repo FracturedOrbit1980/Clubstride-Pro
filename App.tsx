@@ -25,8 +25,9 @@ import { SignInScreen } from './src/features/shared/screens/SignInScreen';
 import { SignUpScreen } from './src/features/shared/screens/SignUpScreen';
 import { SyncStatusBanner } from './src/features/shared/components/SyncStatusBanner';
 import { BrandLockup } from './src/features/shared/components/BrandLockup';
-import { COACH_TABS, MANAGER_TABS, PARENT_TABS, TabBar, type ProTab } from './src/features/shared/components/TabBar';
+import { COACH_TABS, MANAGER_TABS, PARENT_TABS, PLAYER_TABS, TabBar, type ProTab } from './src/features/shared/components/TabBar';
 import { ClubAdminScreen } from './src/features/admin/screens/ClubAdminScreen';
+import { PlayerHomeScreen } from './src/features/player/screens/PlayerHomeScreen';
 import { ci } from './src/features/shared/ci';
 import { ClubRosterProvider, useClubRoster } from './src/features/shared/ClubRosterProvider';
 
@@ -77,9 +78,10 @@ const Root: React.FC = () => {
   // A parent is not a junior coach: the squad list, the register and training are coaching
   // controls, and `local` keeps a read-only device squad out of this branch.
   const isParent = membership?.role === 'parent' && !local;
+  const isPlayer = membership?.role === 'player' && !local;
   // The club page belongs to the seat that assigns the others, so a coach keeps the three-tab dock.
   const isManager = membership?.role === 'manager' && !local;
-  const homeView: ProTab = isParent ? 'family' : 'squad';
+  const homeView: ProTab = isPlayer ? 'card' : isParent ? 'family' : 'squad';
 
   useEffect(() => {
     if (previousScope.current !== rosterScope || (player && !selectedPlayer)) {
@@ -263,7 +265,7 @@ const Root: React.FC = () => {
     if (!layout.split) setView('player');
   };
 
-  const tabs = isParent ? PARENT_TABS : isManager ? MANAGER_TABS : COACH_TABS;
+  const tabs = isPlayer ? PLAYER_TABS : isParent ? PARENT_TABS : isManager ? MANAGER_TABS : COACH_TABS;
   const showSplitPlayer = layout.split && selectedPlayer && (view === homeView || view === 'player');
 
   return (
@@ -331,7 +333,9 @@ const Root: React.FC = () => {
             ) : null}
             <ScreenFrame>
               <View style={styles.tabBody}>
-                {isParent ? (
+                {isPlayer ? (
+                  view === 'card' ? <View style={styles.pane}><PlayerHomeScreen key={rosterScope} /></View> : null
+                ) : isParent ? (
                   view === 'family' || (layout.split && view === 'player') ? (
                     <View style={styles.pane}><ParentOverviewScreen key={rosterScope} onOpenChild={openPlayer} /></View>
                   ) : null
@@ -351,7 +355,7 @@ const Root: React.FC = () => {
                     <PlayerProfileScreen
                       key={`${rosterScope}|${selectedPlayer.id}`}
                       player={selectedPlayer}
-                      backLabel={isParent ? 'Family' : 'Squad'}
+                      backLabel={isParent ? 'Family' : isPlayer ? 'Card' : 'Squad'}
                       embedded
                       onBack={() => {
                         setPlayer(null);
@@ -365,7 +369,7 @@ const Root: React.FC = () => {
                     <PlayerProfileScreen
                       key={`${rosterScope}|${selectedPlayer.id}`}
                       player={selectedPlayer}
-                      backLabel={isParent ? 'Family' : 'Squad'}
+                      backLabel={isParent ? 'Family' : isPlayer ? 'Card' : 'Squad'}
                       onBack={() => setView(homeView)}
                     />
                   </View>

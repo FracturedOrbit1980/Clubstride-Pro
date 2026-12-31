@@ -14,7 +14,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { anonKey, supabase, url as supabaseUrl } from '../supabaseClient';
 
 export type Tier = 'lite' | 'pro';
-export type TeamRole = 'manager' | 'coach' | 'parent';
+export type TeamRole = 'manager' | 'coach' | 'parent' | 'player';
 
 export interface SignUpInput {
   email: string;

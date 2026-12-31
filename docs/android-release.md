@@ -1,6 +1,6 @@
 # Clubstride Pro — first Google Play internal release
 
-This is the owner's checklist for the first Android upload. The app id is `com.clubstride.mobile`. The name on the device and in Play Console is **Clubstride Pro**. The user-facing version is `1.0.1`. `android.versionCode` is `3`, which is the code for the next production EAS build. Version `1.0.0` / versionCode `2` was the first production AAB.
+This is the owner's checklist for the first Android upload. The app id is `com.clubstride.mobile`. The name on the device and in Play Console is **Clubstride Pro**. The user-facing version is `1.2.0`. `android.versionCode` is `5`. Version `1.0.0` / versionCode `2` was the first production AAB.
 
 The EAS project is `@fracturedorbit1980/clubstride-mobile` (`extra.eas.projectId` `23f93edc-9acb-456f-a0c5-dbf8683e553a`), owned by the personal account `fracturedorbit1980`. Do not link or modify the team project `robert-delport` on `fracturedorbit1980s-team`. The production environment already has `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` (anon key, plaintext). EAS generated the Android upload keystore on the first build and holds it. Play submission has not been run: there is no Play app and no service account yet.
 
@@ -10,7 +10,7 @@ Do not commit `.env`, `secrets/`, a keystore, or a `service_role` key. `EXPO_PUB
 
 - `eas.json` `production` builds an Android App Bundle (`.aab`) for the Play **internal** track and reads the EAS environment named `production`. `development` and `preview` build APKs for sideloading. Those APKs are not what you upload.
 - `app.json` name `Clubstride Pro`, owner `fracturedorbit1980`, package `com.clubstride.mobile`, version `1.0.1`, `versionCode` `3`, launcher icon, adaptive icon (navy `#0A1630`), and the splash plugin pointed at `assets/brand/`. `userInterfaceStyle` is `dark`, and `expo-system-ui` is installed so that setting applies on Android.
-- The only permission the app uses is `INTERNET` (Supabase, opening the privacy policy). Location, storage, overlay, vibrate, notifications, boot, and the advertising id are blocked. There is no push implementation and no boot receiver.
+- The only permission the app uses is `INTERNET` (Supabase, opening the privacy policy). Photo and official-card upload uses the system document or photo picker (`expo-document-picker`), then crops and compresses the card photo. That picker does not need camera, photo-library, or storage permission, so the camera was not added. Location, storage, overlay, vibrate, notifications, boot, and the advertising id stay blocked. There is no push implementation and no boot receiver.
 - Settings → **Delete account** calls `delete_user_account()`. Settings, Sign in, and Create an account link the privacy policy. Settings also links the web deletion page.
 - Store copy is in `store/listing.md` and `store/data-safety.md`.
 
@@ -180,4 +180,4 @@ Do not put the production club password in the console.
 
 The button is on Settings for every signed-in role. It is two presses, then one RPC. On success the app clears that account's local outbox and then signs out. A manager who is the only manager of a team is refused and told to hand the team over. There is no client-side delete of `public.users` on its own: that would leave a login with no profile.
 
-Storage objects are not part of deletion because the app does not upload files. Backups and point-in-time restore can retain a deleted account until the backup expires; the privacy policy is the place that sentence belongs, and it already describes the deletion scope.
+Account deletion removes the login and memberships. Player photos and official cards stay with the squad record until a parent, coach or manager removes them, because they belong to the club register rather than only to the deleting login. Storage objects for a deleted player login should be removed with that player's photo row. Backups and point-in-time restore can retain a deleted account until the backup expires; the privacy policy is the place that sentence belongs, and it already describes the deletion scope.
