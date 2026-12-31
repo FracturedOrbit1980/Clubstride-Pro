@@ -283,7 +283,7 @@ const drawSummary = (
   cursor = boxTop - boxHeight - 10;
 
   const legend =
-    'P Present • L Late • A Absent • E Excused • - Not marked. Attendance counts Present and Late among marked players.';
+    'P Present • L Late • A Absent • E Excused • - Not marked. The attended rate appears once every player has a mark.';
   wrap(legend, CONTENT_WIDTH, 8.5).forEach((value, index) => {
     text(ops, 'F1', 8.5, MARGIN, cursor - 10 - index * 12, value, MUTED);
   });

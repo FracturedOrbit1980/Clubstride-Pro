@@ -24,7 +24,7 @@ export interface GuardianLink {
 
 export interface ClubAdult {
   userId: string;
-  role: 'manager' | 'coach' | 'parent';
+  role: 'manager' | 'coach' | 'parent' | 'player';
   account: MaskedAccount;
 }
 
@@ -38,7 +38,7 @@ export interface ParsedAdults {
   dropped: number;
 }
 
-const ROLES = ['manager', 'coach', 'parent'] as const;
+const ROLES = ['manager', 'coach', 'parent', 'player'] as const;
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
@@ -106,13 +106,13 @@ export function parseClubAdults(value: unknown): ParsedAdults {
     if (!account) { dropped += 1; continue; }
     adults.push({ userId, role: raw.member_role, account });
   }
-  const order: Record<ClubAdult['role'], number> = { manager: 0, coach: 1, parent: 2 };
+  const order: Record<ClubAdult['role'], number> = { manager: 0, coach: 1, parent: 2, player: 3 };
   adults.sort((a, b) => order[a.role] - order[b.role] || a.account.name.localeCompare(b.account.name));
   return { adults, dropped };
 }
 
 export const roleLabel = (role: ClubAdult['role']): string =>
-  role === 'manager' ? 'Club manager' : role === 'coach' ? 'Coach' : 'Family account';
+  role === 'manager' ? 'Club manager' : role === 'coach' ? 'Coach' : role === 'player' ? 'Player' : 'Family account';
 
 /** Latest row per child, keyed by the stable player id. */
 export function parseAssessmentRows(value: unknown): { byPlayer: Record<string, PlayerAssessment>; dropped: number } {

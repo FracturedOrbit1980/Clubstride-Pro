@@ -13,12 +13,12 @@ export const JoinInviteCard: React.FC<{
   onJoined?: () => void;
 }> = ({
   title = 'Join with an invite',
-  body = 'A manager sends an eight-character code. Redeem it here to join as a coach or as a parent.',
+  body = 'A manager or linked parent sends an eight-character code. Redeem it here to join as a coach, a parent, or a player.',
   signedIn = false,
   onJoined,
 }) => {
   const { refreshProfile } = useAuth();
-  const { selectTeam } = useClubRoster();
+  const { selectTeam, reload } = useClubRoster();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +47,7 @@ export const JoinInviteCard: React.FC<{
       return;
     }
     await refreshProfile();
+    reload();
     if (result.teamId) selectTeam(`club:${result.teamId}`);
     setBusy(false);
     setCode('');

@@ -3,7 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 import { ci } from '../ci';
 import { pressStyle } from '../press';
 
-export type ProTab = 'squad' | 'register' | 'training' | 'match' | 'club' | 'family' | 'settings';
+export type ProTab = 'squad' | 'register' | 'training' | 'match' | 'club' | 'family' | 'card' | 'settings';
 
 export interface TabOption {
   key: ProTab;
@@ -29,6 +29,11 @@ export const MANAGER_TABS: readonly TabOption[] = [
 
 export const PARENT_TABS: readonly TabOption[] = [
   { key: 'family', label: 'Family' },
+  { key: 'settings', label: 'Settings' },
+];
+
+export const PLAYER_TABS: readonly TabOption[] = [
+  { key: 'card', label: 'Card' },
   { key: 'settings', label: 'Settings' },
 ];
 

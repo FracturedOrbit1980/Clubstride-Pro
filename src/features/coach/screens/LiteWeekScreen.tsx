@@ -14,6 +14,7 @@ import {
 import { formatWeekRange, mondayOf, sessionToday } from '../attendance/week';
 import { DEMO_USER_ID, previewTrainingSettings } from '../../shared/demo';
 import { useClubRoster } from '../../shared/ClubRosterProvider';
+import type { SquadPlayerRow } from '../attendance/squad';
 
 type Phase = 'loading' | 'ready';
 
@@ -24,7 +25,8 @@ type Phase = 'loading' | 'ready';
 export const LiteWeekScreen: React.FC<{
   onOpenSettings: () => void;
   onSwitchToPro: () => void;
-}> = ({ onOpenSettings, onSwitchToPro }) => {
+  onOpenPlayer: (player: SquadPlayerRow) => void;
+}> = ({ onOpenSettings, onSwitchToPro, onOpenPlayer }) => {
   const { user } = useAuth();
   const { membership, local, preview, previewPlayers, revision, warning } = useClubRoster();
   const teamId = membership?.teamId ?? null;
@@ -169,7 +171,13 @@ export const LiteWeekScreen: React.FC<{
       {visiblePlayers.length > 0 ? (
         <View style={styles.list}>
           {visiblePlayers.map(player => (
-            <View key={player.id} style={styles.playerRow}>
+            <Pressable
+              key={player.id}
+              style={styles.playerRow}
+              onPress={() => onOpenPlayer(player)}
+              accessibilityRole="button"
+              accessibilityLabel={`Open ${player.full_name}'s profile`}
+            >
               <View style={styles.badge}>
                 <Text style={styles.badgeLabel}>#{player.shirt_number}</Text>
               </View>
@@ -177,7 +185,7 @@ export const LiteWeekScreen: React.FC<{
                 <Text style={styles.playerName}>{player.full_name}</Text>
                 {player.position_tag ? <Text style={styles.meta}>{player.position_tag}</Text> : null}
               </View>
-            </View>
+            </Pressable>
           ))}
         </View>
       ) : null}

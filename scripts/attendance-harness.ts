@@ -142,9 +142,11 @@ async function main(): Promise<void> {
     counts.present === 1 && counts.late === 1 && counts.absent === 1 && counts.excused === 0 && counts.unmarked === 1 && counts.total === 4,
     counts,
   );
-  assert('attendance rate treats late as attending and ignores unmarked players', attendanceRate(counts) === 67, attendanceRate(counts));
+  assert('an unmarked player keeps the session rate unset', attendanceRate(counts) === null, attendanceRate(counts));
   assert('the summary names only statuses that occurred', describeCounts(counts) === '1 present · 1 late · 1 absent · 1 unmarked', describeCounts(counts));
   assert('nothing marked has no rate yet', attendanceRate(countStatuses(['p1'], {}, '2026-10-19')) === null);
+  const complete = countStatuses(['p1', 'p2', 'p3'], marked, '2026-10-19');
+  assert('a fully marked session counts late as attended', attendanceRate(complete) === 67, { complete, rate: attendanceRate(complete) });
 
   assert(
     'bulk entry picks out only the player with no mark',
@@ -264,14 +266,14 @@ async function main(): Promise<void> {
       occurrences(registerPdf, '(A) Tj') === 2 &&
       occurrences(registerPdf, '(E) Tj') === 1,
   );
-  assert('unmarked sessions stay visibly unmarked', occurrences(registerPdf, '(-) Tj') === 2);
-  assert('the header counts marks out of every expected mark', registerPdf.includes('(7/9) Tj') && registerPdf.includes('(57%) Tj'));
+  assert('unmarked sessions stay visibly unmarked', occurrences(registerPdf, '(-) Tj') === 3);
+  assert('the header counts marks out of every expected mark', registerPdf.includes('(7/9) Tj') && !registerPdf.includes('(57%) Tj'));
   assert(
     'the session summary matches the marks',
     registerPdf.includes('2 present') &&
       registerPdf.includes('0 present') &&
       registerPdf.includes('67% attended') &&
-      registerPdf.includes('0% attended'),
+      !registerPdf.includes('0% attended'),
   );
   assert('the generated timestamp is fixed for the export', registerPdf.includes('Generated 2026-10-23 18:05'));
   assert('the file name carries the squad and week', attendanceRegisterFileName('Clubstride FC', '2026-10-19') === 'clubstride-attendance-clubstride-fc-2026-10-19.pdf');

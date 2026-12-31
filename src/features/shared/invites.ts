@@ -20,6 +20,7 @@ export const inviteWebLink = (code: string): string => {
     const url = new URL(window.location.href);
     url.searchParams.set('invite', normaliseShareCode(code));
     url.searchParams.delete('player');
+    url.searchParams.delete('screen');
     return url.toString();
   }
   return `clubstride://invite?code=${encodeURIComponent(normaliseShareCode(code))}`;
@@ -50,9 +51,8 @@ export const redeemInvite = async (code: string): Promise<{ error: string | null
   const row = Array.isArray(data) ? data[0] : data;
   const teamId = row && typeof row === 'object' && 'team_id' in row ? String((row as { team_id: unknown }).team_id ?? '') : '';
   const teamName = row && typeof row === 'object' && 'team_name' in row ? String((row as { team_name: unknown }).team_name ?? '') : '';
-  const role = row && typeof row === 'object' && ((row as { member_role?: unknown }).member_role === 'coach' || (row as { member_role?: unknown }).member_role === 'parent')
-    ? (row as { member_role: InviteRole }).member_role
-    : null;
+  const rawRole = row && typeof row === 'object' ? (row as { member_role?: unknown }).member_role : null;
+  const role = rawRole === 'coach' || rawRole === 'parent' || rawRole === 'player' ? rawRole : null;
   await clearPendingInvite();
   return { error: null, teamId: teamId || null, teamName: teamName || null, role };
 };

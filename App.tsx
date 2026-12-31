@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Linking, Platform, Pressable, StatusBar as RNStatusBar, Text, View } from 'react-native';
+import { BackHandler, Linking, Platform, Pressable, StatusBar as RNStatusBar, Text, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import { AuthProvider, useAuth } from './src/core/context/AuthContext';
 import { SyncQueueProvider } from './src/core/sync';
@@ -25,8 +26,10 @@ import { SignInScreen } from './src/features/shared/screens/SignInScreen';
 import { SignUpScreen } from './src/features/shared/screens/SignUpScreen';
 import { SyncStatusBanner } from './src/features/shared/components/SyncStatusBanner';
 import { BrandLockup } from './src/features/shared/components/BrandLockup';
-import { COACH_TABS, MANAGER_TABS, PARENT_TABS, TabBar, type ProTab } from './src/features/shared/components/TabBar';
+import { COACH_TABS, MANAGER_TABS, PARENT_TABS, PLAYER_TABS, TabBar, type ProTab } from './src/features/shared/components/TabBar';
 import { ClubAdminScreen } from './src/features/admin/screens/ClubAdminScreen';
+import { PlayerHomeScreen } from './src/features/player/screens/PlayerHomeScreen';
+import { OnboardingScreen } from './src/features/shared/screens/OnboardingScreen';
 import { ci } from './src/features/shared/ci';
 import { ClubRosterProvider, useClubRoster } from './src/features/shared/ClubRosterProvider';
 
@@ -70,6 +73,9 @@ const Root: React.FC = () => {
   const [authView, setAuthView] = useState<AuthView>('signIn');
   // Signed out opens the device's Lite squad, or samples when none exists.
   const [showAuth, setShowAuth] = useState(false);
+  const [onboarded, setOnboarded] = useState<boolean | null>(null);
+  const [clubSection, setClubSection] = useState<'players' | 'adults'>('players');
+  const [firstRegisterHint, setFirstRegisterHint] = useState(false);
   const [player, setPlayer] = useState<SquadPlayerRow | null>(null);
   const selectedPlayer = player && playerScope === rosterScope
     ? preview && warning ? null : previewPlayers.find(next => next.id === player.id) ?? null
@@ -77,9 +83,10 @@ const Root: React.FC = () => {
   // A parent is not a junior coach: the squad list, the register and training are coaching
   // controls, and `local` keeps a read-only device squad out of this branch.
   const isParent = membership?.role === 'parent' && !local;
+  const isPlayer = membership?.role === 'player' && !local;
   // The club page belongs to the seat that assigns the others, so a coach keeps the three-tab dock.
   const isManager = membership?.role === 'manager' && !local;
-  const homeView: ProTab = isParent ? 'family' : 'squad';
+  const homeView: ProTab = isPlayer ? 'card' : isParent ? 'family' : 'squad';
 
   useEffect(() => {
     if (previousScope.current !== rosterScope || (player && !selectedPlayer)) {
@@ -107,6 +114,12 @@ const Root: React.FC = () => {
       setMode(stored);
       setView(stored === 'lite' ? 'lite' : homeView);
       setModeReady(true);
+    });
+    void AsyncStorage.getItem('cs.onboarded.v1').then(value => {
+      if (alive) setOnboarded(value === '1');
+    });
+    void AsyncStorage.getItem('cs.first-register.v1').then(value => {
+      if (alive) setFirstRegisterHint(value !== '1');
     });
     return () => {
       alive = false;
@@ -177,6 +190,54 @@ const Root: React.FC = () => {
     return saveAppMode(next);
   };
 
+  const go = (next: RootView): void => {
+    setView(next);
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('screen', next);
+    window.history.pushState({ screen: next }, '', url.toString());
+  };
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onPop = () => {
+      const screen = new URL(window.location.href).searchParams.get('screen');
+      if (screen === 'player' || screen === 'lite' || screen === 'settings' || screen === 'squad' || screen === 'register' || screen === 'training' || screen === 'match' || screen === 'club' || screen === 'family' || screen === 'card') {
+        setView(screen);
+      } else {
+        setView(homeView);
+        setPlayer(null);
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [homeView]);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (sharedCode) {
+        setSharedCode(null);
+        return true;
+      }
+      if (showAuth) {
+        if (authView !== 'signIn') setAuthView('signIn');
+        else setShowAuth(false);
+        return true;
+      }
+      if (view === 'player' || player) {
+        setPlayer(null);
+        setView(mode === 'lite' ? 'lite' : homeView);
+        return true;
+      }
+      if (view !== homeView && view !== 'lite') {
+        setView(mode === 'lite' ? 'lite' : homeView);
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [authView, homeView, mode, player, sharedCode, showAuth, view]);
+
   // Keeps the address bar honest: a code typed into Settings becomes a link the family can keep,
   // and closing the report takes the code back out instead of leaving it in the history.
   const setWebShareParam = (code: string | null): void => {
@@ -201,7 +262,7 @@ const Root: React.FC = () => {
   // for status would flash Settings before asking for the new password.
   if (recovery.active) return <ResetPasswordScreen tier={mode} />;
 
-  if (status === 'loading' || !modeReady) {
+  if (status === 'loading' || !modeReady || onboarded === null) {
     return (
       <View style={styles.center}>
         <StatusBar style="light" />
@@ -216,6 +277,25 @@ const Root: React.FC = () => {
       <View style={styles.screen}>
         <StatusBar style="light" />
         <SharedProfileScreen code={sharedCode} tier={mode} onClose={closeShared} onOpenCode={openSharedCode} />
+      </View>
+    );
+  }
+
+  if (status === 'signedOut' && !onboarded && !showAuth && !sharedCode) {
+    return (
+      <View style={styles.screen}>
+        <StatusBar style="light" />
+        <OnboardingScreen
+          onSample={() => {
+            void AsyncStorage.setItem('cs.onboarded.v1', '1');
+            setOnboarded(true);
+          }}
+          onSignIn={() => {
+            void AsyncStorage.setItem('cs.onboarded.v1', '1');
+            setOnboarded(true);
+            setShowAuth(true);
+          }}
+        />
       </View>
     );
   }
@@ -260,19 +340,31 @@ const Root: React.FC = () => {
   const openPlayer = (next: SquadPlayerRow): void => {
     setPlayerScope(rosterScope);
     setPlayer(next);
-    if (!layout.split) setView('player');
+    if (!layout.split) go('player');
   };
 
-  const tabs = isParent ? PARENT_TABS : isManager ? MANAGER_TABS : COACH_TABS;
+  const tabs = isPlayer ? PLAYER_TABS : isParent ? PARENT_TABS : isManager ? MANAGER_TABS : COACH_TABS;
   const showSplitPlayer = layout.split && selectedPlayer && (view === homeView || view === 'player');
 
   return (
     <View style={styles.screen}>
       <StatusBar style="light" />
-      {preview ? null : <SyncStatusBanner />}
       {mode === 'lite' && view === 'lite' ? (
         <ScreenFrame>
-          <LiteWeekScreen key={rosterScope} onOpenSettings={() => setView('settings')} onSwitchToPro={() => void changeMode('pro')} />
+          <LiteWeekScreen key={rosterScope} onOpenSettings={() => go('settings')} onSwitchToPro={() => void changeMode('pro')} onOpenPlayer={openPlayer} />
+        </ScreenFrame>
+      ) : null}
+      {mode === 'lite' && view === 'player' && selectedPlayer ? (
+        <ScreenFrame>
+          <PlayerProfileScreen
+            key={`${rosterScope}|${selectedPlayer.id}`}
+            player={selectedPlayer}
+            backLabel="Lite"
+            onBack={() => {
+              setPlayer(null);
+              setView('lite');
+            }}
+          />
         </ScreenFrame>
       ) : null}
       {mode === 'lite' && view === 'settings' ? (
@@ -294,7 +386,8 @@ const Root: React.FC = () => {
               rail
               active={activeTab}
               tabs={tabs}
-              onChange={setView}
+              onChange={go}
+
             />
           ) : null}
           <View style={styles.proMain}>
@@ -329,21 +422,44 @@ const Root: React.FC = () => {
                 </Text>
               </View>
             ) : null}
+            {preview ? null : <SyncStatusBanner />}
             <ScreenFrame>
               <View style={styles.tabBody}>
-                {isParent ? (
+                {isPlayer ? (
+                  view === 'card' ? <View style={styles.pane}><PlayerHomeScreen key={rosterScope} /></View> : null
+                ) : isParent ? (
                   view === 'family' || (layout.split && view === 'player') ? (
                     <View style={styles.pane}><ParentOverviewScreen key={rosterScope} onOpenChild={openPlayer} /></View>
                   ) : null
                 ) : (
                   <>
                     {view === 'squad' || (layout.split && view === 'player') ? (
-                      <View style={styles.pane}><SquadScreen key={rosterScope} onOpenPlayer={openPlayer} selectedId={selectedPlayer?.id ?? null} /></View>
+                      <View style={styles.pane}>
+                        {firstRegisterHint && !authPreview ? (
+                          <Pressable
+                            onPress={() => {
+                              void AsyncStorage.setItem('cs.first-register.v1', '1');
+                              setFirstRegisterHint(false);
+                              go('register');
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel="Open the register"
+                            style={styles.firstHint}
+                          >
+                            <Text style={styles.firstHintLabel}>Next: take today's register</Text>
+                          </Pressable>
+                        ) : null}
+                        <SquadScreen key={rosterScope} onOpenPlayer={openPlayer} selectedId={selectedPlayer?.id ?? null} />
+                      </View>
                     ) : null}
-                    {view === 'register' ? <View style={styles.pane}><AttendanceScreen key={rosterScope} onOpenSetup={() => setView('training')} /></View> : null}
-                    {view === 'training' ? <View style={styles.pane}><SetupScreen key={rosterScope} onOpenAttendance={() => setView('register')} /></View> : null}
+                    {view === 'register' ? <View style={styles.pane}><AttendanceScreen key={rosterScope} onOpenSetup={() => go('training')} /></View> : null}
+                    {view === 'training' ? <View style={styles.pane}><SetupScreen key={rosterScope} onOpenAttendance={() => {
+                      void AsyncStorage.setItem('cs.first-register.v1', '1');
+                      setFirstRegisterHint(false);
+                      go('register');
+                    }} /></View> : null}
                     {view === 'match' ? <View style={styles.pane}><MatchDayScreen key={rosterScope} /></View> : null}
-                    {view === 'club' ? <View style={styles.pane}><ClubAdminScreen key={rosterScope} onOpenPlayer={openPlayer} /></View> : null}
+                    {view === 'club' ? <View style={styles.pane}><ClubAdminScreen key={`${rosterScope}|${clubSection}`} onOpenPlayer={openPlayer} initialSection={clubSection} /></View> : null}
                   </>
                 )}
                 {showSplitPlayer && selectedPlayer ? (
@@ -351,7 +467,7 @@ const Root: React.FC = () => {
                     <PlayerProfileScreen
                       key={`${rosterScope}|${selectedPlayer.id}`}
                       player={selectedPlayer}
-                      backLabel={isParent ? 'Family' : 'Squad'}
+                      backLabel={isParent ? 'Family' : isPlayer ? 'Card' : 'Squad'}
                       embedded
                       onBack={() => {
                         setPlayer(null);
@@ -365,7 +481,7 @@ const Root: React.FC = () => {
                     <PlayerProfileScreen
                       key={`${rosterScope}|${selectedPlayer.id}`}
                       player={selectedPlayer}
-                      backLabel={isParent ? 'Family' : 'Squad'}
+                      backLabel={isParent ? 'Family' : isPlayer ? 'Card' : 'Squad'}
                       onBack={() => setView(homeView)}
                     />
                   </View>
@@ -379,6 +495,10 @@ const Root: React.FC = () => {
                       onOpenLite={() => setView('lite')}
                       onSignIn={authPreview ? () => setShowAuth(true) : undefined}
                       onOpenSharedProfile={openSharedCode}
+                      onOpenHandover={isManager ? () => {
+                        setClubSection('adults');
+                        go('club');
+                      } : undefined}
                     />
                   </View>
                 ) : null}
@@ -388,7 +508,8 @@ const Root: React.FC = () => {
               <TabBar
                 active={activeTab}
                 tabs={tabs}
-                onChange={setView}
+                onChange={go}
+
               />
             )}
           </View>
@@ -436,4 +557,6 @@ const styles = {
   row: { flexDirection: 'row', gap: 10, marginTop: 6 },
   action: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: ci.radius.chip, backgroundColor: ci.color.raised, minHeight: 44, minWidth: 44, justifyContent: 'center' },
   actionLabel: { color: ci.color.primary, fontSize: 14, fontWeight: '700' },
+  firstHint: { marginHorizontal: 12, marginTop: 8, minHeight: 48, borderRadius: ci.radius.control, backgroundColor: ci.color.go, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
+  firstHintLabel: { color: ci.color.onGo, fontSize: 15, fontWeight: '800' },
 } as const;

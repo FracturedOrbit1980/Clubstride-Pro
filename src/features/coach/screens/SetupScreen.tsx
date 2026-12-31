@@ -63,6 +63,7 @@ export const SetupScreen: React.FC<{ onOpenAttendance: () => void }> = ({ onOpen
   const [band, setBand] = useState<DifficultyBandId | 'all'>('all');
   const [category, setCategory] = useState<string | 'all'>('all');
   const [libraryQuery, setLibraryQuery] = useState('');
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const visibleLibrary = useMemo(
     () => filterDrillLibrary(DRILL_LIBRARY, band, category, libraryQuery),
     [band, category, libraryQuery],
@@ -254,6 +255,7 @@ export const SetupScreen: React.FC<{ onOpenAttendance: () => void }> = ({ onOpen
       <View style={styles.header}>
         <Text style={styles.title}>Training</Text>
         <Text style={styles.headerMeta}>{membership?.teamName ?? 'No squad yet'}</Text>
+        {preview ? <Text style={styles.headerMeta}>Sample squad: drills and training days here are not saved to a club.</Text> : null}
       </View>
 
       {warning ? <Text style={styles.error}>{warning}</Text> : null}
@@ -382,6 +384,17 @@ export const SetupScreen: React.FC<{ onOpenAttendance: () => void }> = ({ onOpen
               </Pressable>
             ))}
           </View>
+          {!libraryOpen && !libraryQuery.trim() && band === 'all' && category === 'all' ? (
+            <Pressable
+              style={styles.secondary}
+              onPress={() => setLibraryOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel={`Browse ${DRILL_LIBRARY.length} drills`}
+            >
+              <Text style={styles.secondaryLabel}>Browse {DRILL_LIBRARY.length} drills</Text>
+            </Pressable>
+          ) : (
+            <>
           <Text style={styles.meta}>
             {visibleLibrary.length === 1 ? '1 drill matches.' : `${visibleLibrary.length} drills match.`}
           </Text>
@@ -418,6 +431,8 @@ export const SetupScreen: React.FC<{ onOpenAttendance: () => void }> = ({ onOpen
               </View>
             );
           })}
+            </>
+          )}
         </View>
       ) : null}
 

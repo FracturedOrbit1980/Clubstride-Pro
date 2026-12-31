@@ -26,6 +26,11 @@ import { parseAssessmentRow } from '../../coach/player/assessmentSync';
 import { useClubRoster } from '../../shared/ClubRosterProvider';
 import { ci } from '../../shared/ci';
 import { JoinInviteCard } from '../../shared/components/JoinInviteCard';
+import { PlayerCard } from '../../coach/player/PlayerCard';
+import { PlayerMediaPanel } from '../../coach/components/PlayerMediaPanel';
+import { seasonFromRows, type SeasonCardStats } from '../../coach/player/cardStats';
+import { sharePlayerCard } from '../../coach/player/shareCard';
+import { readPlayerPhoto, signedMediaUrl } from '../../coach/player/playerMedia';
 import { markedSessions, nextTraining, ratedText, seasonRunText, statusBreakdown, weekSessions } from '../overview';
 
 type Phase = 'loading' | 'ready';
@@ -68,10 +73,33 @@ export const ParentOverviewScreen: React.FC<{
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [fixtures, setFixtures] = useState<{ id: string; opponent: string; date: string; status: string; score: string | null }[]>([]);
+  const [cardPhotoUrl, setCardPhotoUrl] = useState<string | null>(null);
+  const [cardPhotoPending, setCardPhotoPending] = useState(false);
+  const [cardSeason, setCardSeason] = useState<SeasonCardStats>({ appearances: 0, minutes: 0, goals: 0, assists: 0 });
+  const [inviteNotice, setInviteNotice] = useState<string | null>(null);
 
   const today = sessionToday();
   const weekStart = mondayOf(today);
   const active = children.find(child => child.id === activeId) ?? children[0] ?? null;
+
+  useEffect(() => {
+    let alive = true;
+    if (!active || preview) return undefined;
+    void (async () => {
+      const [photo, lineup, events] = await Promise.all([
+        readPlayerPhoto(active.id),
+        supabase.from('match_players').select('player_id, recorded_seconds').eq('player_id', active.id),
+        supabase.from('match_events').select('kind, actor_player_id, deleted_at').eq('actor_player_id', active.id),
+      ]);
+      if (!alive) return;
+      setCardPhotoPending(photo?.status === 'pending');
+      setCardPhotoUrl(photo?.status === 'approved' ? await signedMediaUrl('player-photos', photo.path) : null);
+      setCardSeason(seasonFromRows(active.id, lineup.data ?? [], events.data ?? []));
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [active, preview, reloadKey]);
 
   useEffect(() => {
     let alive = true;
@@ -259,7 +287,7 @@ export const ParentOverviewScreen: React.FC<{
           <JoinInviteCard
             signedIn
             title="Enter a parent invite"
-            body="A manager creates this code on the Club page and picks your child. After it is accepted, reload this page."
+            body="A manager creates this code on the Club page and picks your child. This page updates as soon as the code is accepted."
             onJoined={() => setReloadKey(key => key + 1)}
           />
         </>
@@ -267,6 +295,54 @@ export const ParentOverviewScreen: React.FC<{
 
       {active && phase === 'ready' ? (
         <>
+          <PlayerCard
+            name={active.full_name}
+            shirtNumber={active.shirt_number}
+            position={active.position_tag}
+            teamName={membership?.teamName ?? 'Clubstride'}
+            scores={scores}
+            season={cardSeason}
+            photoUrl={cardPhotoUrl}
+            photoPending={cardPhotoPending}
+            onShare={() => void sharePlayerCard({
+              name: active.full_name,
+              shirtNumber: active.shirt_number,
+              position: active.position_tag,
+              teamName: membership?.teamName ?? 'Clubstride',
+              scores,
+              season: cardSeason,
+              photoUrl: cardPhotoUrl,
+            })}
+          />
+          {teamId ? (
+            <PlayerMediaPanel
+              teamId={teamId}
+              playerId={active.id}
+              playerName={active.full_name}
+              canUploadPhoto
+              canApprovePhoto
+              canRemovePhoto
+              canEditOfficialCard={false}
+              canViewOfficialCard
+              onChanged={() => setReloadKey(key => key + 1)}
+            />
+          ) : null}
+          <Pressable
+            onPress={() => {
+              void supabase.rpc('create_player_invite', { p_player: active.id, p_expires_hours: 168 }).then(result => {
+                const row = Array.isArray(result.data) ? result.data[0] : result.data;
+                const code = row && typeof row === 'object' && 'code' in row ? String((row as { code: unknown }).code) : '';
+                setInviteNotice(result.error ? result.error.message : code ? `Player invite: ${code}` : 'Invite created.');
+              });
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`Create a player login invite for ${active.full_name}`}
+            style={styles.outlineButton}
+          >
+            <Text style={styles.outlineLabel}>Invite player login</Text>
+          </Pressable>
+          {inviteNotice ? <Text style={styles.meta}>{inviteNotice}</Text> : null}
+
           <View style={styles.card}>
             <View style={styles.childRow}>
               <View style={styles.shirt}>

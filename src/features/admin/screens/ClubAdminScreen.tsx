@@ -10,6 +10,7 @@ import { useClubRoster } from '../../shared/ClubRosterProvider';
 import { ci } from '../../shared/ci';
 import { ratedText } from '../../parent/overview';
 import { inviteWebLink } from '../../shared/invites';
+import { shareText } from '../../shared/shareText';
 import { inviteOpen, parseInviteRows, type InviteRole, type TeamInvite } from '../../shared/inviteCodes';
 import { pressStyle } from '../../shared/press';
 import {
@@ -31,7 +32,8 @@ const COLUMNS_AT = 800;
 
 export const ClubAdminScreen: React.FC<{
   onOpenPlayer: (player: SquadPlayerRow) => void;
-}> = ({ onOpenPlayer }) => {
+  initialSection?: Section;
+}> = ({ onOpenPlayer, initialSection = 'players' }) => {
   const { user, memberships, refreshProfile } = useAuth();
   const { membership, previewPlayers, preview, warning, revision } = useClubRoster();
   const teamId = membership?.teamId ?? null;
@@ -44,7 +46,10 @@ export const ClubAdminScreen: React.FC<{
   const [adults, setAdults] = useState<ClubAdult[]>([]);
   const [invites, setInvites] = useState<TeamInvite[]>([]);
   const [ratings, setRatings] = useState<Record<string, PlayerAssessment>>({});
-  const [section, setSection] = useState<Section>('players');
+  const [section, setSection] = useState<Section>(initialSection);
+  useEffect(() => {
+    setSection(initialSection);
+  }, [initialSection]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>('loading');
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -248,6 +253,26 @@ export const ClubAdminScreen: React.FC<{
         </>
       ) : null}
       <Text style={styles.meta}>{ratedText(scores)}</Text>
+      {!preview ? (
+        <Pressable onPress={() => void (async () => {
+          setActionError(null);
+          const { data, error } = await supabase.rpc('create_player_invite', { p_player: selected.id, p_expires_hours: 168 });
+          if (error) {
+            setActionError(error.message);
+            return;
+          }
+          const row = Array.isArray(data) ? data[0] : data;
+          const code = row && typeof row === 'object' && 'code' in row ? String((row as { code: unknown }).code) : '';
+          if (code) {
+            setNotice(`Player invite: ${code}`);
+            void shareText(`Player login for ${selected.full_name} on Clubstride: ${code}. ${inviteWebLink(code)}`, 'Clubstride player invite').catch(() => undefined);
+          } else {
+            setNotice('The player invite was created but no code came back.');
+          }
+        })()} accessibilityRole="button" accessibilityLabel={`Invite ${selected.full_name} to a player login`} style={state => pressStyle(styles.outlineButton, state)}>
+          <Text style={styles.outlineLabel}>Invite player login</Text>
+        </Pressable>
+      ) : null}
       <Pressable onPress={() => onOpenPlayer(selected)} accessibilityRole="button" accessibilityLabel={`Open ${selected.full_name}'s full profile`} style={state => pressStyle(styles.outlineButton, state)}>
         <Text style={styles.outlineLabel}>Open full profile</Text>
       </Pressable>
@@ -413,6 +438,19 @@ export const ClubAdminScreen: React.FC<{
               <Text style={styles.listName}>{invite.code}</Text>
               <Text style={styles.meta}>{invite.role} · {inviteOpen(invite) ? `expires ${formatDay(invite.expiresAt.slice(0, 10))}` : invite.revokedAt ? 'revoked' : 'used or expired'}</Text>
               <Text style={styles.meta}>{inviteWebLink(invite.code)}</Text>
+              {inviteOpen(invite) ? (
+                <Pressable
+                  style={state => pressStyle(styles.outlineButton, state)}
+                  onPress={() => void shareText(`Join ${teamName} on Clubstride with code ${invite.code}. ${inviteWebLink(invite.code)}`, 'Clubstride invite').then(
+                    result => setNotice(result === 'copied' ? 'Invite copied. Send it on WhatsApp or any chat.' : 'Invite ready to send.'),
+                    error => setActionError(error instanceof Error ? error.message : String(error)),
+                  )}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Share invite ${invite.code}`}
+                >
+                  <Text style={styles.outlineLabel}>Share invite</Text>
+                </Pressable>
+              ) : null}
               {inviteOpen(invite) && !preview ? (
                 confirm === `revoke:${invite.id}` ? (
                   <Pressable style={state => pressStyle(styles.danger, state)} onPress={() => void run('Invite revoked.', async () => {
