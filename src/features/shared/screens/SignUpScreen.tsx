@@ -3,6 +3,7 @@ import { Text, View } from 'react-native';
 import { useAuth } from '../../../core/context/AuthContext';
 import { AuthField, AuthScreen, LinkButton, PrimaryButton, authStyles } from '../components/AuthUi';
 import { PrivacyPolicyLink } from '../components/PrivacyPolicyLink';
+import { JoinInviteCard } from '../components/JoinInviteCard';
 import type { AppMode } from '../appMode';
 
 interface SignUpScreenProps {
@@ -135,6 +136,8 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onBack, onPreview, t
         Creating an account stores your name and email. You can delete the account later from Settings.
       </Text>
       <PrivacyPolicyLink />
+
+      <JoinInviteCard signedIn={false} />
 
       <PrimaryButton label="Create account" onPress={() => void submit()} busy={busy} />
 

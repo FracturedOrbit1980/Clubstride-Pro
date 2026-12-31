@@ -14,12 +14,18 @@ import { useAuth } from '../../../core/context/AuthContext';
 import type { SquadPlayerRow } from '../attendance/squad';
 import { ci } from '../../shared/ci';
 import { useClubRoster } from '../../shared/ClubRosterProvider';
+import { JoinInviteCard } from '../../shared/components/JoinInviteCard';
+import { useAppLayout } from '../../shared/layout';
 
 const POSITIONS = ['Goalkeeper', 'Defender', 'Midfielder', 'Forward'] as const;
 
 const playerCount = (count: number): string => (count === 1 ? '1 player' : `${count} players`);
 
-export const SquadScreen: React.FC<{ onOpenPlayer: (player: SquadPlayerRow) => void }> = ({ onOpenPlayer }) => {
+export const SquadScreen: React.FC<{
+  onOpenPlayer: (player: SquadPlayerRow) => void;
+  selectedId?: string | null;
+}> = ({ onOpenPlayer, selectedId = null }) => {
+  const layout = useAppLayout();
   const { preview: signedOut, createTeam } = useAuth();
   const { membership, local, previewPlayers: players, warning, loading, teams, selectedTeam, selectTeam, reload, savePlayer, deletePlayer } = useClubRoster();
   const [editing, setEditing] = useState<string | null>(null);
@@ -71,8 +77,8 @@ export const SquadScreen: React.FC<{ onOpenPlayer: (player: SquadPlayerRow) => v
   };
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
+    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <ScrollView contentContainerStyle={[styles.screen, layout.phone && styles.screenPhone]} keyboardShouldPersistTaps="handled">
         <Text style={styles.title}>Squad</Text>
         {warning ? (
           <View style={styles.card}>
@@ -119,6 +125,11 @@ export const SquadScreen: React.FC<{ onOpenPlayer: (player: SquadPlayerRow) => v
               onSubmitEditing={() => void foundSquad()}
             />
             {foundError ? <Text style={styles.error}>{foundError}</Text> : null}
+            <JoinInviteCard
+              signedIn
+              title="Join with an invite"
+              body="If a manager sent you a coach or parent code, enter it here instead of founding a new squad."
+            />
             <Pressable
               style={styles.primary}
               onPress={() => void foundSquad()}
@@ -205,7 +216,7 @@ export const SquadScreen: React.FC<{ onOpenPlayer: (player: SquadPlayerRow) => v
           <Text style={styles.meta}>No players match that search.</Text>
         ) : null}
         {visible.map(player => (
-          <View key={player.id} style={styles.card}>
+          <View key={player.id} style={[styles.card, selectedId === player.id && styles.cardOn]}>
             <Pressable onPress={() => onOpenPlayer(player)} accessibilityRole="button" accessibilityLabel={`Open ${player.full_name}'s profile`} style={styles.playerRow}>
               <View style={styles.shirt}><Text style={styles.shirtLabel}>{player.shirt_number}</Text></View>
               <View style={styles.playerText}>
@@ -236,6 +247,8 @@ export const SquadScreen: React.FC<{ onOpenPlayer: (player: SquadPlayerRow) => v
 const styles = {
   flex: { flex: 1 },
   screen: { padding: 16, gap: 12, backgroundColor: ci.color.background },
+  screenPhone: { paddingHorizontal: 12 },
+  cardOn: { borderWidth: 1, borderColor: ci.color.accent },
   title: { color: ci.color.text, fontSize: 22, fontWeight: '800' },
   card: { padding: 14, borderRadius: ci.radius.card, backgroundColor: ci.color.surface, gap: 8 },
   label: { color: ci.color.muted, fontSize: 12, fontWeight: '700', textTransform: 'uppercase' },

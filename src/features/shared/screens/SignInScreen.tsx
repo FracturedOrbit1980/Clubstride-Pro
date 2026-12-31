@@ -10,6 +10,7 @@ import {
   authStyles,
 } from '../components/AuthUi';
 import { PrivacyPolicyLink } from '../components/PrivacyPolicyLink';
+import { JoinInviteCard } from '../components/JoinInviteCard';
 import type { AppMode } from '../appMode';
 
 interface SignInScreenProps {
@@ -123,6 +124,8 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({ onCreateAccount, onF
           />
         </>
       ) : null}
+
+      <JoinInviteCard signedIn={false} />
 
       <View style={authStyles.linkRow}>
         <Text style={authStyles.muted}>New to Clubstride?</Text>

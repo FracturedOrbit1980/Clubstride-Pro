@@ -68,6 +68,7 @@ import { demoAttendanceSeason, demoMatchLog, previewAssessment, previewShareCode
 import { useClubRoster } from '../../shared/ClubRosterProvider';
 import { ci } from '../../shared/ci';
 import { touchRows } from '../../shared/touchRows';
+import { useAppLayout } from '../../shared/layout';
 import { savePdf } from '../../shared/pdfExport';
 
 type Phase = 'loading' | 'ready';
@@ -124,7 +125,9 @@ export const PlayerProfileScreen: React.FC<{
   /** Where the back button returns to: 'Squad' for staff, 'Family' for a parent. */
   backLabel?: string;
   onBack: () => void;
-}> = ({ player, backLabel = 'Squad', onBack }) => {
+  embedded?: boolean;
+}> = ({ player, backLabel = 'Squad', onBack, embedded = false }) => {
+  const layout = useAppLayout();
   const { user, isStaff } = useAuth();
   const { queue } = useSyncQueue();
   const { membership, local, preview, warning, matchLog, matchRevision } = useClubRoster();
@@ -565,11 +568,13 @@ export const PlayerProfileScreen: React.FC<{
   const olderMatches = entries.length > latestMatches ? entries.length - latestMatches : 0;
 
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
+    <ScrollView contentContainerStyle={[styles.screen, layout.split && styles.screenWide]}>
       <View style={styles.header}>
+        {embedded ? <View /> : (
         <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel={`Back to ${backLabel.toLowerCase()}`} style={styles.back}>
           <Text style={styles.backLabel}>‹ {backLabel}</Text>
         </Pressable>
+        )}
         <Text style={styles.headerMeta}>{membership?.teamName ?? 'Clubstride Pro'}</Text>
       </View>
 
@@ -878,6 +883,7 @@ export const PlayerProfileScreen: React.FC<{
 
 const styles = {
   screen: { padding: 16, gap: 12, backgroundColor: ci.color.background },
+  screenWide: { paddingHorizontal: 20 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   back: { minHeight: 44, paddingVertical: 6, paddingRight: 10, justifyContent: 'center' },
   backLabel: { color: ci.color.primary, fontSize: 14, fontWeight: '800' },

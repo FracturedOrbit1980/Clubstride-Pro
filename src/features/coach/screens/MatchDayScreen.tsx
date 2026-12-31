@@ -1,0 +1,615 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useAuth } from '../../../core/context/AuthContext';
+import { mintRowId, nowIso, queueEvent, queueLineup, queueMatch, useSyncQueue } from '../../../core/sync';
+import { supabase } from '../../../core/supabaseClient';
+import { ci } from '../../shared/ci';
+import { useAppLayout } from '../../shared/layout';
+import { pressStyle } from '../../shared/press';
+import { useClubRoster } from '../../shared/ClubRosterProvider';
+import {
+  emptyLiveMatch,
+  formatClock,
+  kickoffIso,
+  liveSeconds,
+  minutesFromEvents,
+  validateFixture,
+  type FixtureDraft,
+  type HomeAway,
+  type LiveMatch,
+} from '../match/matchDay';
+
+const storeKey = (userId: string, teamId: string) => `cs.pro.matches.v1.${userId}.${teamId}`;
+const formatPlayed = (seconds: number): string => (seconds > 0 && seconds < 60 ? `${Math.floor(seconds)} sec` : `${Math.floor(seconds / 60)} min`);
+
+const today = (): string => new Date().toISOString().slice(0, 10);
+
+export const MatchDayScreen: React.FC = () => {
+  const { user, isStaff, preview: signedOut } = useAuth();
+  const { queue } = useSyncQueue();
+  const { membership, preview, previewPlayers, warning } = useClubRoster();
+  const layout = useAppLayout();
+  const teamId = membership?.teamId ?? null;
+  const userId = signedOut ? 'preview' : user?.id ?? null;
+  const canEdit = preview || (teamId !== null && isStaff(teamId));
+  const players = previewPlayers;
+
+  const [matches, setMatches] = useState<LiveMatch[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [phase, setPhase] = useState<'loading' | 'ready'>('loading');
+  const [error, setError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [draft, setDraft] = useState<FixtureDraft>({
+    opponentName: '',
+    matchDate: today(),
+    kickoffTime: '10:30',
+    homeAway: 'home',
+    venue: '',
+  });
+  const [now, setNow] = useState(Date.now());
+  const [goalFor, setGoalFor] = useState<string | null>(null);
+  const [assistFor, setAssistFor] = useState<string | null>(null);
+  const [subOut, setSubOut] = useState<string | null>(null);
+
+  const matchesRef = useRef<LiveMatch[]>([]);
+  matchesRef.current = matches;
+  const active = matches.find(match => match.id === activeId) ?? null;
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    const load = async (): Promise<void> => {
+      if (!userId || !teamId) {
+        setMatches([]);
+        setPhase('ready');
+        return;
+      }
+      setPhase('loading');
+      let local: LiveMatch[] = [];
+      try {
+        const raw = await AsyncStorage.getItem(storeKey(userId, teamId));
+        if (raw) local = JSON.parse(raw) as LiveMatch[];
+      } catch {
+        local = [];
+      }
+      if (!preview) {
+        const read = await supabase
+          .from('matches')
+          .select('id, team_id, opponent_name, match_date, kickoff_at, venue, home_away, status, period_label, duration_seconds, team_goals, opponent_goals, ended_at, recorded_at, match_players(id, player_id, listed_as), match_events(id, kind, actor_player_id, second_player_id, link_event_id, period_label, match_time_seconds, recorded_at, deleted_at)')
+          .eq('team_id', teamId)
+          .is('deleted_at', null)
+          .order('match_date', { ascending: false });
+        if (read.error && local.length === 0) {
+          if (alive) setError(`Fixtures: ${read.error.message}`);
+        } else if (!read.error && Array.isArray(read.data)) {
+          const remote = read.data.map(row => fromServer(row, teamId)).filter((row): row is LiveMatch => row !== null);
+          const byId = new Map(remote.map(row => [row.id, row]));
+          for (const row of local) {
+            const known = byId.get(row.id);
+            if (!known || row.recordedAt >= known.recordedAt) byId.set(row.id, row);
+          }
+          local = [...byId.values()];
+        }
+      }
+      if (!alive) return;
+      setMatches(local.sort((a, b) => b.matchDate.localeCompare(a.matchDate)));
+      setPhase('ready');
+    };
+    void load();
+    return () => {
+      alive = false;
+    };
+  }, [preview, teamId, userId]);
+
+  const persist = async (next: LiveMatch[]): Promise<void> => {
+    setMatches(next);
+    if (!userId || !teamId) return;
+    await AsyncStorage.setItem(storeKey(userId, teamId), JSON.stringify(next));
+  };
+
+  const saveMatch = async (next: LiveMatch, queueIt: boolean): Promise<void> => {
+    const stamped = { ...next, recordedAt: nowIso() };
+    await persist([stamped, ...matchesRef.current.filter(match => match.id !== stamped.id)]);
+    if (!queueIt || preview || !teamId) return;
+    queueMatch(queue, {
+      rowId: stamped.id,
+      recordedAt: stamped.recordedAt,
+      teamId,
+      title: `${stamped.homeAway === 'home' ? 'Home' : 'Away'} v ${stamped.opponentName}`,
+      opponentName: stamped.opponentName,
+      matchDate: stamped.matchDate,
+      teamFormat: 7,
+      formation: '',
+      status: stamped.status,
+      periodLabel: stamped.periodLabel,
+      durationSeconds: stamped.durationSeconds,
+      teamGoals: stamped.teamGoals,
+      opponentGoals: stamped.opponentGoals,
+      endedAt: stamped.endedAt,
+      kickoffAt: stamped.kickoffAt,
+      venue: stamped.venue,
+      homeAway: stamped.homeAway,
+    });
+    const played = minutesFromEvents(stamped.starters, stamped.bench, stamped.events, stamped.durationSeconds);
+    queueLineup(
+      queue,
+      stamped.id,
+      [...stamped.starters, ...stamped.bench].map(playerId => ({
+        rowId: stamped.lineupIds[playerId] ?? mintRowId(),
+        playerId,
+        listedAs: stamped.starters.includes(playerId) ? 'starter' : 'bench',
+        recordedSeconds: stamped.status === 'completed' ? played[playerId] ?? 0 : null,
+      })),
+      stamped.recordedAt,
+    );
+  };
+
+  const createFixture = async (): Promise<void> => {
+    const problem = validateFixture(draft);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    if (!teamId) return;
+    const match = emptyLiveMatch({
+      id: mintRowId(),
+      teamId,
+      opponentName: draft.opponentName.trim(),
+      matchDate: draft.matchDate,
+      kickoffAt: kickoffIso(draft.matchDate, draft.kickoffTime),
+      venue: draft.venue.trim(),
+      homeAway: draft.homeAway,
+      recordedAt: nowIso(),
+    });
+    setError(null);
+    setCreating(false);
+    setActiveId(match.id);
+    await saveMatch(match, true);
+  };
+
+  const updateActive = async (patch: (current: LiveMatch) => LiveMatch): Promise<void> => {
+    const current = matchesRef.current.find(match => match.id === activeId);
+    if (!current) return;
+    await saveMatch(patch(current), true);
+  };
+
+  const toggleListed = (playerId: string, listed: 'starter' | 'bench' | 'out'): void => {
+    void updateActive(current => {
+      const starters = current.starters.filter(id => id !== playerId);
+      const bench = current.bench.filter(id => id !== playerId);
+      if (listed === 'starter') starters.push(playerId);
+      if (listed === 'bench') bench.push(playerId);
+      const lineupIds = { ...current.lineupIds };
+      if (!lineupIds[playerId]) lineupIds[playerId] = mintRowId();
+      return { ...current, starters, bench, lineupIds, onPitch: current.status === 'scheduled' ? starters : current.onPitch };
+    });
+  };
+
+  const startMatch = (): void => {
+    if (!active || active.starters.length === 0) {
+      setError('Pick at least one starter before kick-off.');
+      return;
+    }
+    setError(null);
+    void updateActive(current => ({
+      ...current,
+      status: 'in_progress',
+      periodLabel: '1st Half',
+      clockStartedAt: new Date().toISOString(),
+      elapsedBeforeRun: 0,
+      durationSeconds: 0,
+      onPitch: [...current.starters],
+    }));
+  };
+
+  const pauseClock = (next: Partial<LiveMatch>): void => {
+    if (!active) return;
+    const seconds = liveSeconds(active, Date.now());
+    void updateActive(current => ({
+      ...current,
+      ...next,
+      durationSeconds: seconds,
+      elapsedBeforeRun: seconds,
+      clockStartedAt: null,
+    }));
+  };
+
+  const recordGoal = (scorer: string, assist: string | null): void => {
+    if (!active) return;
+    const seconds = liveSeconds(active, Date.now());
+    const recordedAt = nowIso();
+    const goalId = mintRowId();
+    const events = [
+      ...active.events,
+      {
+        id: goalId,
+        kind: 'goal' as const,
+        actorPlayerId: scorer,
+        secondPlayerId: null,
+        linkEventId: null,
+        periodLabel: active.periodLabel,
+        matchTimeSeconds: seconds,
+        recordedAt,
+      },
+    ];
+    if (assist) {
+      events.push({
+        id: mintRowId(),
+        kind: 'assist',
+        actorPlayerId: assist,
+        secondPlayerId: null,
+        linkEventId: goalId,
+        periodLabel: active.periodLabel,
+        matchTimeSeconds: seconds,
+        recordedAt,
+      });
+    }
+    if (!preview) {
+      queueEvent(queue, {
+        kind: 'goal',
+        matchId: active.id,
+        scorerPlayerId: scorer,
+        assisterPlayerId: assist,
+        periodLabel: active.periodLabel,
+        matchTimeSeconds: seconds,
+        recordedAt,
+      });
+    }
+    setGoalFor(null);
+    setAssistFor(null);
+    void updateActive(current => ({ ...current, teamGoals: current.teamGoals + 1, events, durationSeconds: seconds }));
+  };
+
+  const recordSub = (outId: string, inId: string): void => {
+    if (!active) return;
+    const seconds = liveSeconds(active, Date.now());
+    const recordedAt = nowIso();
+    const event = {
+      id: mintRowId(),
+      kind: 'substitution' as const,
+      actorPlayerId: inId,
+      secondPlayerId: outId,
+      linkEventId: null,
+      periodLabel: active.periodLabel,
+      matchTimeSeconds: seconds,
+      recordedAt,
+    };
+    if (!preview) {
+      queueEvent(queue, {
+        kind: 'substitution',
+        matchId: active.id,
+        inPlayerId: inId,
+        outPlayerId: outId,
+        periodLabel: active.periodLabel,
+        matchTimeSeconds: seconds,
+        recordedAt,
+      });
+    }
+    setSubOut(null);
+    void updateActive(current => ({
+      ...current,
+      events: [...current.events, event],
+      onPitch: [...current.onPitch.filter(id => id !== outId), inId],
+      durationSeconds: seconds,
+    }));
+  };
+
+  const finishMatch = (): void => {
+    if (!active) return;
+    const seconds = liveSeconds(active, Date.now());
+    const played = Math.max(seconds, 1);
+    void updateActive(current => ({
+      ...current,
+      status: 'completed',
+      durationSeconds: played,
+      elapsedBeforeRun: played,
+      clockStartedAt: null,
+      endedAt: nowIso(),
+    }));
+  };
+
+  const clock = active ? liveSeconds(active, now) : 0;
+  const nameOf = (id: string): string => players.find(player => player.id === id)?.full_name ?? 'Player';
+
+  const list = (
+    <View style={styles.column}>
+      <View style={styles.header}>
+        <Text style={styles.title}>Match</Text>
+        <Text style={styles.meta}>{membership?.teamName ?? 'No squad yet'}</Text>
+      </View>
+      {warning ? <Text style={styles.error}>{warning}</Text> : null}
+      {canEdit ? (
+        <Pressable style={state => pressStyle(styles.primary, state)} onPress={() => setCreating(true)} accessibilityRole="button" accessibilityLabel="Create a fixture">
+          <Text style={styles.primaryLabel}>Create fixture</Text>
+        </Pressable>
+      ) : (
+        <Text style={styles.meta}>Only a coach or manager records a match.</Text>
+      )}
+      {creating ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>New fixture</Text>
+          <TextInput style={styles.input} value={draft.opponentName} onChangeText={opponentName => setDraft(current => ({ ...current, opponentName }))} placeholder="Opponent" placeholderTextColor={ci.color.disabledText} accessibilityLabel="Opponent" />
+          <TextInput style={styles.input} value={draft.matchDate} onChangeText={matchDate => setDraft(current => ({ ...current, matchDate }))} placeholder="YYYY-MM-DD" placeholderTextColor={ci.color.disabledText} accessibilityLabel="Match date" />
+          <TextInput style={styles.input} value={draft.kickoffTime} onChangeText={kickoffTime => setDraft(current => ({ ...current, kickoffTime }))} placeholder="HH:MM" placeholderTextColor={ci.color.disabledText} accessibilityLabel="Kick-off time" />
+          <TextInput style={styles.input} value={draft.venue} onChangeText={venue => setDraft(current => ({ ...current, venue }))} placeholder="Venue" placeholderTextColor={ci.color.disabledText} accessibilityLabel="Venue" />
+          <View style={styles.row}>
+            {(['home', 'away'] as HomeAway[]).map(side => (
+              <Pressable key={side} style={state => pressStyle([styles.chip, draft.homeAway === side && styles.chipOn], state)} onPress={() => setDraft(current => ({ ...current, homeAway: side }))} accessibilityRole="button" accessibilityLabel={side}>
+                <Text style={[styles.chipLabel, draft.homeAway === side && styles.chipLabelOn]}>{side === 'home' ? 'Home' : 'Away'}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <View style={styles.row}>
+            <Pressable style={state => pressStyle(styles.primary, state)} onPress={() => void createFixture()} accessibilityRole="button" accessibilityLabel="Save fixture">
+              <Text style={styles.primaryLabel}>Save fixture</Text>
+            </Pressable>
+            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => setCreating(false)} accessibilityRole="button" accessibilityLabel="Cancel fixture">
+              <Text style={styles.secondaryLabel}>Cancel</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+      {phase === 'loading' ? <ActivityIndicator color={ci.color.primary} /> : null}
+      {matches.length === 0 && phase === 'ready' ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>No fixtures yet</Text>
+          <Text style={styles.meta}>Create the next match, pick the squad, then record goals and substitutions on the pitch.</Text>
+        </View>
+      ) : null}
+      {matches.map(match => (
+        <Pressable key={match.id} style={state => pressStyle([styles.card, match.id === activeId && styles.cardOn], state)} onPress={() => setActiveId(match.id)} accessibilityRole="button" accessibilityLabel={`${match.opponentName}, ${match.status}`}>
+          <Text style={styles.cardTitle}>{match.homeAway === 'home' ? 'Home' : 'Away'} v {match.opponentName}</Text>
+          <Text style={styles.meta}>{match.matchDate}{match.venue ? ` · ${match.venue}` : ''} · {match.status.replace('_', ' ')}</Text>
+          {match.status === 'completed' ? <Text style={styles.score}>{match.teamGoals} – {match.opponentGoals}</Text> : null}
+        </Pressable>
+      ))}
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+    </View>
+  );
+
+  const recorder = active ? (
+    <View style={styles.column}>
+      <Text style={styles.title}>{active.homeAway === 'home' ? 'Home' : 'Away'} v {active.opponentName}</Text>
+      <Text style={styles.meta}>{active.matchDate}{active.venue ? ` · ${active.venue}` : ''}</Text>
+      <View style={styles.card}>
+        <Text style={styles.clock}>{formatClock(clock)}</Text>
+        <Text style={styles.score}>{active.teamGoals} – {active.opponentGoals}</Text>
+        <Text style={styles.meta}>{active.status === 'completed' ? 'Full time' : `${active.periodLabel} · ${active.status.replace('_', ' ')}`}</Text>
+        {canEdit && active.status === 'scheduled' ? (
+          <Pressable style={state => pressStyle(styles.go, state)} onPress={startMatch} accessibilityRole="button" accessibilityLabel="Start match">
+            <Text style={styles.goLabel}>Start</Text>
+          </Pressable>
+        ) : null}
+        {canEdit && active.status === 'in_progress' ? (
+          <View style={styles.row}>
+            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => pauseClock({ status: 'paused', periodLabel: active.periodLabel === '1st Half' ? '2nd Half' : active.periodLabel })} accessibilityRole="button" accessibilityLabel="Half time">
+              <Text style={styles.secondaryLabel}>Half time</Text>
+            </Pressable>
+            <Pressable style={state => pressStyle(styles.primary, state)} onPress={() => setGoalFor('pick')} accessibilityRole="button" accessibilityLabel="Record a goal">
+              <Text style={styles.primaryLabel}>Goal</Text>
+            </Pressable>
+            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => void updateActive(current => ({ ...current, opponentGoals: current.opponentGoals + 1 }))} accessibilityRole="button" accessibilityLabel="Opponent goal">
+              <Text style={styles.secondaryLabel}>They scored</Text>
+            </Pressable>
+            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => setSubOut('pick')} accessibilityRole="button" accessibilityLabel="Make a substitution">
+              <Text style={styles.secondaryLabel}>Sub</Text>
+            </Pressable>
+            <Pressable style={state => pressStyle(styles.go, state)} onPress={finishMatch} accessibilityRole="button" accessibilityLabel="Full time">
+              <Text style={styles.goLabel}>Full time</Text>
+            </Pressable>
+          </View>
+        ) : null}
+        {canEdit && active.status === 'paused' ? (
+          <Pressable style={state => pressStyle(styles.go, state)} onPress={() => void updateActive(current => ({ ...current, status: 'in_progress', clockStartedAt: new Date().toISOString() }))} accessibilityRole="button" accessibilityLabel="Start second half">
+            <Text style={styles.goLabel}>Start {active.periodLabel}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+
+      {goalFor ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>{assistFor === null && goalFor !== 'pick' ? 'Assist, or skip' : 'Who scored?'}</Text>
+          {players.filter(player => (active.onPitch.includes(player.id) || active.starters.includes(player.id) || active.bench.includes(player.id)) && (goalFor === 'pick' || player.id !== goalFor)).map(player => (
+            <Pressable
+              key={player.id}
+              style={state => pressStyle(styles.playerPick, state)}
+              onPress={() => {
+                if (goalFor === 'pick') setGoalFor(player.id);
+                else recordGoal(goalFor, player.id === goalFor ? null : player.id);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={player.full_name}
+            >
+              <Text style={styles.playerName}>{player.shirt_number} {player.full_name}</Text>
+            </Pressable>
+          ))}
+          {goalFor !== 'pick' ? (
+            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => recordGoal(goalFor, null)} accessibilityRole="button" accessibilityLabel="No assist">
+              <Text style={styles.secondaryLabel}>No assist</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+
+      {subOut ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>{subOut === 'pick' ? 'Who comes off?' : 'Who comes on?'}</Text>
+          {(subOut === 'pick' ? active.onPitch : [...active.bench, ...active.starters].filter(id => !active.onPitch.includes(id))).map(id => (
+            <Pressable
+              key={id}
+              style={state => pressStyle(styles.playerPick, state)}
+              onPress={() => {
+                if (subOut === 'pick') setSubOut(id);
+                else recordSub(subOut, id);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={nameOf(id)}
+            >
+              <Text style={styles.playerName}>{nameOf(id)}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Squad</Text>
+        {players.map(player => {
+          const listed = active.starters.includes(player.id) ? 'starter' : active.bench.includes(player.id) ? 'bench' : 'out';
+          return (
+            <View key={player.id} style={styles.squadRow}>
+              <Text style={styles.playerName}>{player.shirt_number} {player.full_name}</Text>
+              {canEdit && active.status === 'scheduled' ? (
+                <View style={styles.row}>
+                  <Pressable style={state => pressStyle([styles.chip, listed === 'starter' && styles.chipOn], state)} onPress={() => toggleListed(player.id, 'starter')} accessibilityRole="button" accessibilityLabel={`${player.full_name} starter`}>
+                    <Text style={[styles.chipLabel, listed === 'starter' && styles.chipLabelOn]}>Start</Text>
+                  </Pressable>
+                  <Pressable style={state => pressStyle([styles.chip, listed === 'bench' && styles.chipOn], state)} onPress={() => toggleListed(player.id, 'bench')} accessibilityRole="button" accessibilityLabel={`${player.full_name} bench`}>
+                    <Text style={[styles.chipLabel, listed === 'bench' && styles.chipLabelOn]}>Bench</Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <Text style={styles.meta}>{active.status === 'completed' ? formatPlayed(minutesFromEvents(active.starters, active.bench, active.events, Math.max(active.durationSeconds, 1))[player.id] ?? 0) : active.onPitch.includes(player.id) ? 'On pitch' : listed === 'out' ? 'Not in squad' : listed}</Text>
+              )}
+            </View>
+          );
+        })}
+      </View>
+
+      {active.events.length > 0 ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Events</Text>
+          {active.events.map(event => (
+            <Text key={event.id} style={styles.meta}>
+              {formatClock(event.matchTimeSeconds)} · {event.kind === 'substitution' ? `${nameOf(event.actorPlayerId)} on for ${nameOf(event.secondPlayerId ?? '')}` : `${event.kind} ${nameOf(event.actorPlayerId)}`}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+
+      {active.status === 'completed' ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Minutes</Text>
+          {Object.entries(minutesFromEvents(active.starters, active.bench, active.events, active.durationSeconds)).map(([id, seconds]) => (
+            <Text key={id} style={styles.meta}>{nameOf(id)} · {formatPlayed(seconds)}</Text>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  ) : (
+    <View style={styles.card}>
+      <Text style={styles.cardTitle}>No match selected</Text>
+      <Text style={styles.meta}>Pick a fixture to choose the squad and run the clock.</Text>
+    </View>
+  );
+
+  return (
+    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      {layout.split ? (
+        <View style={styles.split}>
+          <ScrollView style={styles.splitList} contentContainerStyle={styles.screen}>{list}</ScrollView>
+          <ScrollView style={styles.splitDetail} contentContainerStyle={styles.screen}>{recorder}</ScrollView>
+        </View>
+      ) : (
+        <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
+          {active ? recorder : list}
+          {active ? (
+            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => setActiveId(null)} accessibilityRole="button" accessibilityLabel="Back to fixtures">
+              <Text style={styles.secondaryLabel}>Back to fixtures</Text>
+            </Pressable>
+          ) : null}
+        </ScrollView>
+      )}
+    </KeyboardAvoidingView>
+  );
+};
+
+const fromServer = (value: unknown, teamId: string): LiveMatch | null => {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.id !== 'string' || typeof raw.opponent_name !== 'string' || typeof raw.match_date !== 'string') return null;
+  const lineup = Array.isArray(raw.match_players) ? raw.match_players : [];
+  const events = Array.isArray(raw.match_events) ? raw.match_events : [];
+  const starters = lineup.filter(row => row && typeof row === 'object' && (row as { listed_as?: string }).listed_as === 'starter').map(row => String((row as { player_id: string }).player_id));
+  const bench = lineup.filter(row => row && typeof row === 'object' && (row as { listed_as?: string }).listed_as === 'bench').map(row => String((row as { player_id: string }).player_id));
+  const lineupIds: Record<string, string> = {};
+  for (const row of lineup) {
+    if (row && typeof row === 'object' && typeof (row as { id?: string }).id === 'string' && typeof (row as { player_id?: string }).player_id === 'string') {
+      lineupIds[(row as { player_id: string }).player_id] = (row as { id: string }).id;
+    }
+  }
+  return {
+    id: raw.id,
+    teamId,
+    opponentName: raw.opponent_name,
+    matchDate: raw.match_date,
+    kickoffAt: typeof raw.kickoff_at === 'string' ? raw.kickoff_at : null,
+    venue: typeof raw.venue === 'string' ? raw.venue : '',
+    homeAway: raw.home_away === 'away' ? 'away' : 'home',
+    status: raw.status === 'in_progress' || raw.status === 'paused' || raw.status === 'completed' ? raw.status : 'scheduled',
+    periodLabel: raw.period_label === '2nd Half' ? '2nd Half' : '1st Half',
+    durationSeconds: typeof raw.duration_seconds === 'number' ? raw.duration_seconds : 0,
+    teamGoals: typeof raw.team_goals === 'number' ? raw.team_goals : 0,
+    opponentGoals: typeof raw.opponent_goals === 'number' ? raw.opponent_goals : 0,
+    endedAt: typeof raw.ended_at === 'string' ? raw.ended_at : null,
+    recordedAt: typeof raw.recorded_at === 'string' ? raw.recorded_at : new Date().toISOString(),
+    clockStartedAt: null,
+    elapsedBeforeRun: typeof raw.duration_seconds === 'number' ? raw.duration_seconds : 0,
+    starters,
+    bench,
+    lineupIds,
+    onPitch: starters,
+    events: events.flatMap(item => {
+      if (!item || typeof item !== 'object') return [];
+      const event = item as Record<string, unknown>;
+      if (event.deleted_at || (event.kind !== 'goal' && event.kind !== 'assist' && event.kind !== 'substitution')) return [];
+      return [{
+        id: String(event.id ?? ''),
+        kind: event.kind,
+        actorPlayerId: String(event.actor_player_id ?? ''),
+        secondPlayerId: typeof event.second_player_id === 'string' ? event.second_player_id : null,
+        linkEventId: typeof event.link_event_id === 'string' ? event.link_event_id : null,
+        periodLabel: event.period_label === '2nd Half' ? '2nd Half' : '1st Half',
+        matchTimeSeconds: typeof event.match_time_seconds === 'number' ? event.match_time_seconds : 0,
+        recordedAt: typeof event.recorded_at === 'string' ? event.recorded_at : new Date().toISOString(),
+      }];
+    }),
+  };
+};
+
+const styles = {
+  flex: { flex: 1 },
+  split: { flex: 1, flexDirection: 'row' as const },
+  splitList: { flex: 1, minWidth: 0, borderRightWidth: 1, borderRightColor: ci.color.border },
+  splitDetail: { flex: 1.2, minWidth: 0 },
+  screen: { padding: 16, gap: 12, backgroundColor: ci.color.background },
+  column: { gap: 12 },
+  header: { gap: 2 },
+  title: { color: ci.color.text, fontSize: 22, fontWeight: '800' as const },
+  meta: { color: ci.color.muted, fontSize: 13, lineHeight: 19 },
+  error: { color: ci.color.danger, fontSize: 13, lineHeight: 19 },
+  card: { padding: 14, borderRadius: ci.radius.card, backgroundColor: ci.color.surface, gap: 10, borderWidth: 1, borderColor: 'transparent' },
+  cardOn: { borderColor: ci.color.accent },
+  cardTitle: { color: ci.color.text, fontSize: 16, fontWeight: '800' as const },
+  clock: { color: ci.color.accent, fontSize: 42, fontWeight: '800' as const, fontVariant: ['tabular-nums' as const] },
+  score: { color: ci.color.text, fontSize: 22, fontWeight: '800' as const },
+  input: { minHeight: 46, borderRadius: ci.radius.control, borderWidth: 1, borderColor: ci.color.borderInput, backgroundColor: ci.color.raised, color: ci.color.text, paddingHorizontal: 12, fontSize: 15 },
+  row: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, gap: 8 },
+  primary: { minHeight: 48, paddingHorizontal: 14, borderRadius: ci.radius.control, backgroundColor: ci.color.primary, alignItems: 'center' as const, justifyContent: 'center' as const },
+  primaryLabel: { color: ci.color.onPrimary, fontSize: 14, fontWeight: '800' as const },
+  secondary: { minHeight: 48, paddingHorizontal: 14, borderRadius: ci.radius.control, backgroundColor: ci.color.raised, alignItems: 'center' as const, justifyContent: 'center' as const },
+  secondaryLabel: { color: ci.color.text, fontSize: 14, fontWeight: '700' as const },
+  go: { minHeight: 48, paddingHorizontal: 14, borderRadius: ci.radius.control, backgroundColor: ci.color.go, alignItems: 'center' as const, justifyContent: 'center' as const },
+  goLabel: { color: ci.color.onGo, fontSize: 14, fontWeight: '800' as const },
+  chip: { minHeight: 44, paddingHorizontal: 12, borderRadius: ci.radius.chip, backgroundColor: ci.color.raised, justifyContent: 'center' as const },
+  chipOn: { backgroundColor: ci.color.accent },
+  chipLabel: { color: ci.color.primary, fontSize: 13, fontWeight: '700' as const },
+  chipLabelOn: { color: ci.color.onAccent },
+  squadRow: { gap: 8, paddingVertical: 6, borderTopWidth: 1, borderTopColor: ci.color.border },
+  playerPick: { minHeight: 48, justifyContent: 'center' as const, borderTopWidth: 1, borderTopColor: ci.color.border },
+  playerName: { color: ci.color.text, fontSize: 15, fontWeight: '700' as const },
+};

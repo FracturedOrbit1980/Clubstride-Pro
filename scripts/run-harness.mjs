@@ -17,3 +17,4 @@ await (await import('./admin-harness.ts')).done;
 await (await import('./lite-roster-harness.ts')).done;
 await (await import('./lite-matches-harness.ts')).done;
 await (await import('./player-queue-harness.ts')).done;
+await (await import('./club-match-harness.ts')).done;

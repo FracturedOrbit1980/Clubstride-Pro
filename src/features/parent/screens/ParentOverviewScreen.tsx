@@ -25,6 +25,7 @@ import { demoAttendanceSeason, previewAssessment, previewTrainingSettings } from
 import { parseAssessmentRow } from '../../coach/player/assessmentSync';
 import { useClubRoster } from '../../shared/ClubRosterProvider';
 import { ci } from '../../shared/ci';
+import { JoinInviteCard } from '../../shared/components/JoinInviteCard';
 import { markedSessions, nextTraining, ratedText, seasonRunText, statusBreakdown, weekSessions } from '../overview';
 
 type Phase = 'loading' | 'ready';
@@ -66,6 +67,7 @@ export const ParentOverviewScreen: React.FC<{
   const [phase, setPhase] = useState<Phase>('loading');
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [fixtures, setFixtures] = useState<{ id: string; opponent: string; date: string; status: string; score: string | null }[]>([]);
 
   const today = sessionToday();
   const weekStart = mondayOf(today);
@@ -115,6 +117,12 @@ export const ParentOverviewScreen: React.FC<{
             .limit(1)
             .maybeSingle(),
         ),
+        supabase
+          .from('matches')
+          .select('id, opponent_name, match_date, status, team_goals, opponent_goals')
+          .eq('team_id', teamId)
+          .is('deleted_at', null)
+          .order('match_date', { ascending: false }),
       ]);
       if (!alive) return;
 
@@ -131,6 +139,23 @@ export const ParentOverviewScreen: React.FC<{
 
       if (settingsResult.error) failures.push(`Training days: ${settingsResult.error.message}`);
       else setDays(parseTrainingSettings(settingsResult.data).days);
+
+      const matchesResult = assessmentResults[playerIds.length];
+      if (matchesResult && !matchesResult.error && Array.isArray(matchesResult.data)) {
+        setFixtures(matchesResult.data.flatMap(item => {
+          if (!item || typeof item !== 'object') return [];
+          const row = item as Record<string, unknown>;
+          if (typeof row.id !== 'string' || typeof row.opponent_name !== 'string' || typeof row.match_date !== 'string') return [];
+          const completed = row.status === 'completed';
+          return [{
+            id: row.id,
+            opponent: row.opponent_name,
+            date: row.match_date,
+            status: typeof row.status === 'string' ? row.status : 'scheduled',
+            score: completed ? `${row.team_goals ?? 0} – ${row.opponent_goals ?? 0}` : null,
+          }];
+        }));
+      }
 
       const nextAssessments: Record<string, PlayerAssessment | null> = {};
       playerIds.forEach((playerId, index) => {
@@ -223,14 +248,21 @@ export const ParentOverviewScreen: React.FC<{
       {phase === 'loading' ? <ActivityIndicator color={ci.color.primary} accessibilityLabel="Loading your child's records" /> : null}
 
       {children.length === 0 ? (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>No child is linked to this account yet</Text>
-          <Text style={styles.meta}>
-            A manager or coach at {membership?.teamName ?? 'your club'} records the link between a parent account and a
-            player. The app will not guess it from a name, because children in the same squad share names. Ask the club to
-            link this account, then reload.
-          </Text>
-        </View>
+        <>
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>No child is linked to this account yet</Text>
+            <Text style={styles.meta}>
+              Ask the manager for a parent invite. The code names the child, so the app never guesses from a shared
+              surname. Enter that code below, then this page shows their week, ratings and game time.
+            </Text>
+          </View>
+          <JoinInviteCard
+            signedIn
+            title="Enter a parent invite"
+            body="A manager creates this code on the Club page and picks your child. After it is accepted, reload this page."
+            onJoined={() => setReloadKey(key => key + 1)}
+          />
+        </>
       ) : null}
 
       {active && phase === 'ready' ? (
@@ -295,6 +327,19 @@ export const ParentOverviewScreen: React.FC<{
                 whole season - sessions nobody marked are left out rather than counted against {active.full_name}.
               </Text>
             ) : null}
+          </View>
+
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Fixtures and results</Text>
+            {fixtures.length === 0 ? (
+              <Text style={styles.hint}>No fixture has been published for this squad yet.</Text>
+            ) : fixtures.slice(0, 6).map(fixture => (
+              <View key={fixture.id} style={styles.row}>
+                <Text style={styles.rowLabel}>{formatDay(fixture.date)} · {fixture.opponent}</Text>
+                <Text style={styles.rowValue}>{fixture.score ?? fixture.status.replace('_', ' ')}</Text>
+              </View>
+            ))}
+            <Text style={styles.hint}>Open the full profile for game time from completed matches.</Text>
           </View>
 
           <View style={styles.card}>

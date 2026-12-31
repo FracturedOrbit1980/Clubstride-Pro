@@ -129,9 +129,11 @@ export const summariseMinutes = (entries: readonly PlayerMatchEntry[]): MatchMin
   };
 };
 
-/** '45 min', or '6h 05m' once a season's worth adds up. Rounded down: a coach logs whole minutes. */
+/** '45 min', or '6h 05m' once a season's worth adds up. Under a minute, show the seconds so a short match is not printed as zero. */
 export const formatMinutes = (seconds: number): string => {
-  const minutes = Math.max(0, Math.floor(seconds / 60));
+  const whole = Math.max(0, Math.floor(seconds));
+  if (whole > 0 && whole < 60) return `${whole} sec`;
+  const minutes = Math.floor(whole / 60);
   if (minutes < 60) return `${minutes} min`;
   const hours = Math.floor(minutes / 60);
   return `${hours}h ${(minutes % 60).toString().padStart(2, '0')}m`;
