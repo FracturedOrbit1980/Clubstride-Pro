@@ -32,6 +32,7 @@ export const SquadScreen: React.FC<{
   const [name, setName] = useState('');
   const [number, setNumber] = useState('');
   const [position, setPosition] = useState('Midfielder');
+  const [available, setAvailable] = useState(true);
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -54,13 +55,14 @@ export const SquadScreen: React.FC<{
     setName(player?.full_name ?? '');
     setNumber(player ? String(player.shirt_number) : '');
     setPosition(player?.position_tag ?? 'Midfielder');
+    setAvailable(player?.available ?? true);
     setError(null);
     setDeleting(null);
   };
   const save = (): void => {
     try {
       const previous = players.find(player => player.id === editing);
-      savePlayer({ id: previous?.id ?? mintRowId(), full_name: name, shirt_number: Number(number), position_tag: position, available: previous?.available ?? true });
+      savePlayer({ id: previous?.id ?? mintRowId(), full_name: name, shirt_number: Number(number), position_tag: position, available });
       setEditing(null);
       setError(null);
     } catch (caught) { setError(caught instanceof Error ? caught.message : String(caught)); }
@@ -182,6 +184,14 @@ export const SquadScreen: React.FC<{
                 </Pressable>
               ))}
             </View>
+            <Pressable
+              style={[styles.chip, available && styles.chipOn]}
+              onPress={() => setAvailable(current => !current)}
+              accessibilityRole="button"
+              accessibilityLabel={available ? 'Available for selection' : 'Unavailable for selection'}
+            >
+              <Text style={[styles.chipLabel, available && styles.chipLabelOn]}>{available ? 'Available' : 'Unavailable'}</Text>
+            </Pressable>
             <View style={styles.row}>
               <Pressable style={styles.primaryCompact} onPress={save} accessibilityRole="button" accessibilityLabel="Save player">
                 <Text style={styles.primaryLabel}>Save player</Text>

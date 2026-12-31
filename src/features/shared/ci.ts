@@ -36,4 +36,29 @@ export const ci = {
     sheet: 28,
     pill: 999,
   },
+  space: {
+    xs: 4,
+    sm: 8,
+    md: 12,
+    lg: 16,
+    xl: 24,
+  },
+  type: {
+    display: 28,
+    title: 22,
+    heading: 17,
+    body: 15,
+    meta: 13,
+    label: 12,
+  },
+  elevation: {
+    card: {
+      shadowColor: '#020814',
+      shadowOpacity: 0.28,
+      shadowRadius: 12,
+      shadowOffset: { width: 0, height: 6 },
+      elevation: 3,
+    },
+  },
+  fontCap: 1.3,
 } as const;

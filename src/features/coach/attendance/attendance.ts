@@ -131,8 +131,12 @@ export const unmarkedPlayerIds = (
   sessionDate: string,
 ): string[] => playerIds.filter(playerId => map[attendanceKey(playerId, sessionDate)] === undefined);
 
-/** Present plus late over the players who were marked at all. Null until something is marked. */
+/**
+ * Present plus late over the squad. Null while anyone is still unmarked, so a half-taken
+ * register cannot read as 100% attended.
+ */
 export function attendanceRate(counts: StatusCounts): number | null {
+  if (counts.total === 0 || counts.unmarked > 0) return null;
   const recorded = recordedCount(counts);
   if (recorded === 0) return null;
   return Math.round(((counts.present + counts.late) / recorded) * 100);

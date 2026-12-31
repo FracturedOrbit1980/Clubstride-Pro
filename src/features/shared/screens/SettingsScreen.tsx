@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useAuth } from '../../../core/context/AuthContext';
 import { useSyncQueue } from '../../../core/sync';
 import { supabase } from '../../../core/supabaseClient';
@@ -42,7 +42,8 @@ export const SettingsScreen: React.FC<{
   onSignIn?: (() => void) | undefined;
   /** Opens a shared player report by the code printed on its PDF, with no account needed. */
   onOpenSharedProfile?: ((code: string) => void) | undefined;
-}> = ({ mode, onModeChange, onOpenLite, onSignIn, onOpenSharedProfile }) => {
+  onOpenHandover?: (() => void) | undefined;
+}> = ({ mode, onModeChange, onOpenLite, onSignIn, onOpenSharedProfile, onOpenHandover }) => {
   const { user, tier, memberships, signOut, preview } = useAuth();
   const { membership, local, warning } = useClubRoster();
   const { pending, blocked, queue } = useSyncQueue();
@@ -191,15 +192,15 @@ export const SettingsScreen: React.FC<{
       ) : null}
 
       <View style={styles.card}>
-        <Text style={styles.label}>Data on this phone</Text>
+        <Text style={styles.label}>{Platform.OS === 'web' ? 'Data on this device' : 'Data on this phone'}</Text>
         <Text style={styles.meta}>
           {local
             ? 'This team stays on this device until an authorized matching club team is selected. Switching Lite and Pro keeps the same team and data; signing in alone does not move it to a different club team.'
             : preview
               ? warning ? 'The device team could not be read. Samples are not shown.' : 'This is a sample squad bundled with the app. Nothing here is read from or sent to a club.'
               : unsent === 0
-                ? 'No club changes are waiting in this phone’s sync queue. Lite and Pro use the same selected club team.'
-                : `${unsent} club change(s) are still only on this phone. Deleting the account discards them.`}
+                ? `No club changes are waiting in this ${Platform.OS === 'web' ? 'device' : 'phone'}’s sync queue. Lite and Pro use the same selected club team.`
+                : `${unsent} club change(s) are still only on this ${Platform.OS === 'web' ? 'device' : 'phone'}. Deleting the account discards them.`}
         </Text>
       </View>
 
@@ -249,11 +250,24 @@ export const SettingsScreen: React.FC<{
               <>
                 <Text style={styles.sheetBody}>{failure.message}</Text>
                 {failure.needsHandover && failure.hint ? <Text style={styles.sheetHint}>{failure.hint}</Text> : null}
+                {failure.needsHandover && onOpenHandover ? (
+                  <Pressable
+                    style={styles.confirm}
+                    onPress={() => {
+                      close();
+                      onOpenHandover();
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Open Club adults to hand over the squad"
+                  >
+                    <Text style={styles.confirmLabel}>Hand over on Club</Text>
+                  </Pressable>
+                ) : null}
               </>
             ) : (
               <>
                 <Text style={styles.sheetBody}>
-                  Your login, name, email, squad memberships, guardian links and notification tokens are deleted
+                  Your login, name, email, squad memberships and guardian links are deleted
                   immediately and cannot be recovered.
                 </Text>
                 <Text style={styles.sheetBody}>

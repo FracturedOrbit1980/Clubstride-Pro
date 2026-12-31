@@ -4,7 +4,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  Share,
   Text,
   TextInput,
   View,
@@ -70,6 +69,7 @@ import { ci } from '../../shared/ci';
 import { PlayerCard } from '../player/PlayerCard';
 import { seasonFromRows } from '../player/cardStats';
 import { sharePlayerCard } from '../player/shareCard';
+import { shareText } from '../../shared/shareText';
 import { PlayerMediaPanel } from '../components/PlayerMediaPanel';
 import { readPlayerPhoto, signedMediaUrl } from '../player/playerMedia';
 import { touchRows } from '../../shared/touchRows';
@@ -145,6 +145,7 @@ export const PlayerProfileScreen: React.FC<{
     ? cacheKey('assessment', assessmentUserId, `${teamId}.${player.id}`)
     : null;
   const canEdit = !(preview && warning) && (preview || (teamId !== null && isStaff(teamId)));
+  const [pane, setPane] = useState<'card' | 'ratings' | 'share'>('card');
   const isParentViewer = membership?.role === 'parent';
   const [cardPhotoUrl, setCardPhotoUrl] = useState<string | null>(null);
   const [cardPhotoPending, setCardPhotoPending] = useState(false);
@@ -542,17 +543,8 @@ export const PlayerProfileScreen: React.FC<{
     setCopied(false);
     const message = shareProfileMessage(player.full_name, shareCode);
     try {
-      if (Platform.OS === 'web') {
-        const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
-        if (!clipboard) {
-          setShareError('This browser will not copy for the app. Select the link above and copy it.');
-          return;
-        }
-        await clipboard.writeText(message);
-        setCopied(true);
-      } else {
-        await Share.share({ message });
-      }
+      const result = await shareText(message, 'Clubstride player report');
+      if (result === 'copied') setCopied(true);
     } catch (error) {
       setShareError(`Could not share the invite: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -608,7 +600,26 @@ export const PlayerProfileScreen: React.FC<{
         <Text style={styles.headerMeta}>{membership?.teamName ?? 'Clubstride Pro'}</Text>
       </View>
 
-      {phase === 'ready' ? (
+      <View style={styles.paneRow} accessibilityRole="tablist">
+        {([
+          ['card', 'Card'],
+          ['ratings', 'Ratings'],
+          ['share', 'Share'],
+        ] as const).map(([key, label]) => (
+          <Pressable
+            key={key}
+            onPress={() => setPane(key)}
+            accessibilityRole="tab"
+            aria-selected={pane === key}
+            accessibilityLabel={label}
+            style={[styles.paneTab, pane === key && styles.paneTabOn]}
+          >
+            <Text style={[styles.paneLabel, pane === key && styles.paneLabelOn]} maxFontSizeMultiplier={1.3}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
+
+      {pane === 'card' && phase === 'ready' ? (
         <PlayerCard
           name={player.full_name}
           shirtNumber={player.shirt_number}
@@ -637,7 +648,7 @@ export const PlayerProfileScreen: React.FC<{
           })}
         />
       ) : null}
-      {teamId && !preview ? (
+      {pane === 'card' && teamId && !preview ? (
         <PlayerMediaPanel
           teamId={teamId}
           playerId={player.id}
@@ -651,6 +662,7 @@ export const PlayerProfileScreen: React.FC<{
         />
       ) : null}
 
+      {pane === 'card' ? (
       <View style={styles.playerHead}>
         <View style={styles.shirt}>
           <Text style={styles.shirtLabel}>{player.shirt_number}</Text>
@@ -664,8 +676,9 @@ export const PlayerProfileScreen: React.FC<{
           <Text style={styles.overallLabel}>overall</Text>
         </View>
       </View>
+      ) : null}
 
-      {canEdit ? (
+      {pane === 'share' && canEdit ? (
         <View style={styles.exportCard}>
           <Pressable
             onPress={() => void exportReport()}
@@ -697,6 +710,7 @@ export const PlayerProfileScreen: React.FC<{
 
       {phase === 'ready' ? (
         <>
+          {pane === 'card' ? (
           <View style={styles.card}>
             <View style={styles.cardHead}>
               <Text style={styles.cardTitle}>Game time</Text>
@@ -728,7 +742,10 @@ export const PlayerProfileScreen: React.FC<{
               </Text>
             )}
           </View>
+          ) : null}
 
+          {pane === 'ratings' ? (
+          <>
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Rating profile</Text>
             <View style={styles.chart}>
@@ -854,7 +871,7 @@ export const PlayerProfileScreen: React.FC<{
                     ? 'Preview keeps it for this visit only.'
                     : installationId
                       ? 'Saved on this device only.'
-                      : 'Saves on this phone first, then syncs.'}
+                      : `Saves ${Platform.OS === 'web' ? 'on this device' : 'on this phone'} first, then syncs.`}
                 </Text>
                 {saveError ? <Text style={styles.error}>{saveError}</Text> : null}
                 {saveNotice ? <Text style={styles.notice}>{saveNotice}</Text> : null}
@@ -874,7 +891,10 @@ export const PlayerProfileScreen: React.FC<{
             )}
           </View>
 
-          {canEdit ? (
+          </>
+          ) : null}
+
+          {pane === 'ratings' && canEdit ? (
             <PrivateNoteCard
               playerId={player.id}
               teamId={teamId}
@@ -882,7 +902,7 @@ export const PlayerProfileScreen: React.FC<{
             />
           ) : null}
 
-          {canEdit && !installationId ? (
+          {pane === 'share' && canEdit && !installationId ? (
             <View style={styles.card}>
               <Text style={styles.cardTitle}>Share with family</Text>
               <Text style={styles.hint}>
@@ -902,7 +922,7 @@ export const PlayerProfileScreen: React.FC<{
                       accessibilityRole="button"
                       style={[styles.secondary, styles.flexButton]}
                     >
-                      <Text style={styles.secondaryLabel}>Copy invite</Text>
+                      <Text style={styles.secondaryLabel}>Share invite</Text>
                     </Pressable>
                     {!preview ? (
                       <Pressable
@@ -961,6 +981,11 @@ const styles = {
   back: { minHeight: 44, paddingVertical: 6, paddingRight: 10, justifyContent: 'center' },
   backLabel: { color: ci.color.primary, fontSize: 14, fontWeight: '800' },
   headerMeta: { color: ci.color.muted, fontSize: 12 },
+  paneRow: { flexDirection: 'row', gap: 8 },
+  paneTab: { flex: 1, minHeight: 44, borderRadius: ci.radius.control, backgroundColor: ci.color.raised, alignItems: 'center', justifyContent: 'center' },
+  paneTabOn: { backgroundColor: ci.color.accent },
+  paneLabel: { color: ci.color.primary, fontSize: 14, fontWeight: '800' },
+  paneLabelOn: { color: ci.color.onAccent },
   // The name is the widest thing here, so at 200% browser zoom it takes the row and the overall
   // card drops below it, instead of the name breaking mid-word inside a sliver of a column.
   playerHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },

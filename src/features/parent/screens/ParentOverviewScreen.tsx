@@ -287,7 +287,7 @@ export const ParentOverviewScreen: React.FC<{
           <JoinInviteCard
             signedIn
             title="Enter a parent invite"
-            body="A manager creates this code on the Club page and picks your child. After it is accepted, reload this page."
+            body="A manager creates this code on the Club page and picks your child. This page updates as soon as the code is accepted."
             onJoined={() => setReloadKey(key => key + 1)}
           />
         </>

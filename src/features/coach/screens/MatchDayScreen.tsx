@@ -15,6 +15,8 @@ import {
   liveSeconds,
   minutesFromEvents,
   validateFixture,
+  TEAM_FORMATS,
+  isTeamFormat,
   type FixtureDraft,
   type HomeAway,
   type LiveMatch,
@@ -46,7 +48,9 @@ export const MatchDayScreen: React.FC = () => {
     kickoffTime: '10:30',
     homeAway: 'home',
     venue: '',
+    teamFormat: 7,
   });
+  const [cardFor, setCardFor] = useState<'card_yellow' | 'card_red' | null>(null);
   const [now, setNow] = useState(Date.now());
   const [goalFor, setGoalFor] = useState<string | null>(null);
   const [assistFor, setAssistFor] = useState<string | null>(null);
@@ -73,14 +77,19 @@ export const MatchDayScreen: React.FC = () => {
       let local: LiveMatch[] = [];
       try {
         const raw = await AsyncStorage.getItem(storeKey(userId, teamId));
-        if (raw) local = JSON.parse(raw) as LiveMatch[];
+        if (raw) {
+          local = (JSON.parse(raw) as LiveMatch[]).map(match => ({
+            ...match,
+            teamFormat: isTeamFormat(match.teamFormat) ? match.teamFormat : 7,
+          }));
+        }
       } catch {
         local = [];
       }
       if (!preview) {
         const read = await supabase
           .from('matches')
-          .select('id, team_id, opponent_name, match_date, kickoff_at, venue, home_away, status, period_label, duration_seconds, team_goals, opponent_goals, ended_at, recorded_at, match_players(id, player_id, listed_as), match_events(id, kind, actor_player_id, second_player_id, link_event_id, period_label, match_time_seconds, recorded_at, deleted_at)')
+          .select('id, team_id, opponent_name, match_date, kickoff_at, venue, home_away, team_format, status, period_label, duration_seconds, team_goals, opponent_goals, ended_at, recorded_at, match_players(id, player_id, listed_as), match_events(id, kind, actor_player_id, second_player_id, link_event_id, period_label, match_time_seconds, recorded_at, deleted_at)')
           .eq('team_id', teamId)
           .is('deleted_at', null)
           .order('match_date', { ascending: false });
@@ -123,7 +132,7 @@ export const MatchDayScreen: React.FC = () => {
       title: `${stamped.homeAway === 'home' ? 'Home' : 'Away'} v ${stamped.opponentName}`,
       opponentName: stamped.opponentName,
       matchDate: stamped.matchDate,
-      teamFormat: 7,
+      teamFormat: stamped.teamFormat,
       formation: '',
       status: stamped.status,
       periodLabel: stamped.periodLabel,
@@ -164,6 +173,7 @@ export const MatchDayScreen: React.FC = () => {
       kickoffAt: kickoffIso(draft.matchDate, draft.kickoffTime),
       venue: draft.venue.trim(),
       homeAway: draft.homeAway,
+      teamFormat: draft.teamFormat,
       recordedAt: nowIso(),
     });
     setError(null);
@@ -299,6 +309,34 @@ export const MatchDayScreen: React.FC = () => {
     }));
   };
 
+  const recordCard = (playerId: string, kind: 'card_yellow' | 'card_red'): void => {
+    if (!active) return;
+    const seconds = liveSeconds(active, Date.now());
+    const recordedAt = nowIso();
+    const event = {
+      id: mintRowId(),
+      kind,
+      actorPlayerId: playerId,
+      secondPlayerId: null,
+      linkEventId: null,
+      periodLabel: active.periodLabel,
+      matchTimeSeconds: seconds,
+      recordedAt,
+    };
+    if (!preview) {
+      queueEvent(queue, {
+        kind,
+        matchId: active.id,
+        playerId,
+        periodLabel: active.periodLabel,
+        matchTimeSeconds: seconds,
+        recordedAt,
+      });
+    }
+    setCardFor(null);
+    void updateActive(current => ({ ...current, events: [...current.events, event], durationSeconds: seconds }));
+  };
+
   const finishMatch = (): void => {
     if (!active) return;
     const seconds = liveSeconds(active, Date.now());
@@ -321,6 +359,7 @@ export const MatchDayScreen: React.FC = () => {
       <View style={styles.header}>
         <Text style={styles.title}>Match</Text>
         <Text style={styles.meta}>{membership?.teamName ?? 'No squad yet'}</Text>
+        {preview ? <Text style={styles.meta}>Sample squad: fixtures on this screen are not saved to a club.</Text> : null}
       </View>
       {warning ? <Text style={styles.error}>{warning}</Text> : null}
       {canEdit ? (
@@ -337,6 +376,14 @@ export const MatchDayScreen: React.FC = () => {
           <TextInput style={styles.input} value={draft.matchDate} onChangeText={matchDate => setDraft(current => ({ ...current, matchDate }))} placeholder="YYYY-MM-DD" placeholderTextColor={ci.color.disabledText} accessibilityLabel="Match date" />
           <TextInput style={styles.input} value={draft.kickoffTime} onChangeText={kickoffTime => setDraft(current => ({ ...current, kickoffTime }))} placeholder="HH:MM" placeholderTextColor={ci.color.disabledText} accessibilityLabel="Kick-off time" />
           <TextInput style={styles.input} value={draft.venue} onChangeText={venue => setDraft(current => ({ ...current, venue }))} placeholder="Venue" placeholderTextColor={ci.color.disabledText} accessibilityLabel="Venue" />
+          <Text style={styles.meta}>Format</Text>
+          <View style={styles.row}>
+            {TEAM_FORMATS.map(format => (
+              <Pressable key={format} style={state => pressStyle([styles.chip, draft.teamFormat === format && styles.chipOn], state)} onPress={() => setDraft(current => ({ ...current, teamFormat: format }))} accessibilityRole="button" accessibilityLabel={`${format}-a-side${draft.teamFormat === format ? ', selected' : ''}`}>
+                <Text style={[styles.chipLabel, draft.teamFormat === format && styles.chipLabelOn]} maxFontSizeMultiplier={1.3}>{format}v{format}</Text>
+              </Pressable>
+            ))}
+          </View>
           <View style={styles.row}>
             {(['home', 'away'] as HomeAway[]).map(side => (
               <Pressable key={side} style={state => pressStyle([styles.chip, draft.homeAway === side && styles.chipOn], state)} onPress={() => setDraft(current => ({ ...current, homeAway: side }))} accessibilityRole="button" accessibilityLabel={side}>
@@ -375,7 +422,7 @@ export const MatchDayScreen: React.FC = () => {
   const recorder = active ? (
     <View style={styles.column}>
       <Text style={styles.title}>{active.homeAway === 'home' ? 'Home' : 'Away'} v {active.opponentName}</Text>
-      <Text style={styles.meta}>{active.matchDate}{active.venue ? ` · ${active.venue}` : ''}</Text>
+      <Text style={styles.meta} maxFontSizeMultiplier={1.3}>{active.matchDate}{active.venue ? ` · ${active.venue}` : ''} · {active.teamFormat ?? 7}v{active.teamFormat ?? 7}</Text>
       <View style={styles.card}>
         <Text style={styles.clock}>{formatClock(clock)}</Text>
         <Text style={styles.score}>{active.teamGoals} – {active.opponentGoals}</Text>
@@ -398,6 +445,12 @@ export const MatchDayScreen: React.FC = () => {
             </Pressable>
             <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => setSubOut('pick')} accessibilityRole="button" accessibilityLabel="Make a substitution">
               <Text style={styles.secondaryLabel}>Sub</Text>
+            </Pressable>
+            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => setCardFor('card_yellow')} accessibilityRole="button" accessibilityLabel="Record a yellow card">
+              <Text style={styles.secondaryLabel}>Yellow</Text>
+            </Pressable>
+            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => setCardFor('card_red')} accessibilityRole="button" accessibilityLabel="Record a red card">
+              <Text style={styles.secondaryLabel}>Red</Text>
             </Pressable>
             <Pressable style={state => pressStyle(styles.go, state)} onPress={finishMatch} accessibilityRole="button" accessibilityLabel="Full time">
               <Text style={styles.goLabel}>Full time</Text>
@@ -433,6 +486,20 @@ export const MatchDayScreen: React.FC = () => {
               <Text style={styles.secondaryLabel}>No assist</Text>
             </Pressable>
           ) : null}
+        </View>
+      ) : null}
+
+      {cardFor ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>{cardFor === 'card_yellow' ? 'Who got the yellow card?' : 'Who got the red card?'}</Text>
+          {players.filter(player => active.onPitch.includes(player.id) || active.starters.includes(player.id) || active.bench.includes(player.id)).map(player => (
+            <Pressable key={player.id} style={state => pressStyle(styles.playerPick, state)} onPress={() => recordCard(player.id, cardFor)} accessibilityRole="button" accessibilityLabel={`${cardFor === 'card_yellow' ? 'Yellow' : 'Red'} card for ${player.full_name}`}>
+              <Text style={styles.playerName}>{player.shirt_number} {player.full_name}</Text>
+            </Pressable>
+          ))}
+          <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => setCardFor(null)} accessibilityRole="button" accessibilityLabel="Cancel card">
+            <Text style={styles.secondaryLabel}>Cancel</Text>
+          </Pressable>
         </View>
       ) : null}
 
@@ -485,7 +552,7 @@ export const MatchDayScreen: React.FC = () => {
           <Text style={styles.cardTitle}>Events</Text>
           {active.events.map(event => (
             <Text key={event.id} style={styles.meta}>
-              {formatClock(event.matchTimeSeconds)} · {event.kind === 'substitution' ? `${nameOf(event.actorPlayerId)} on for ${nameOf(event.secondPlayerId ?? '')}` : `${event.kind} ${nameOf(event.actorPlayerId)}`}
+              {formatClock(event.matchTimeSeconds)} · {event.kind === 'substitution' ? `${nameOf(event.actorPlayerId)} on for ${nameOf(event.secondPlayerId ?? '')}` : event.kind === 'card_yellow' ? `Yellow card ${nameOf(event.actorPlayerId)}` : event.kind === 'card_red' ? `Red card ${nameOf(event.actorPlayerId)}` : `${event.kind} ${nameOf(event.actorPlayerId)}`}
             </Text>
           ))}
         </View>
@@ -550,6 +617,7 @@ const fromServer = (value: unknown, teamId: string): LiveMatch | null => {
     kickoffAt: typeof raw.kickoff_at === 'string' ? raw.kickoff_at : null,
     venue: typeof raw.venue === 'string' ? raw.venue : '',
     homeAway: raw.home_away === 'away' ? 'away' : 'home',
+    teamFormat: isTeamFormat(raw.team_format) ? raw.team_format : 7,
     status: raw.status === 'in_progress' || raw.status === 'paused' || raw.status === 'completed' ? raw.status : 'scheduled',
     periodLabel: raw.period_label === '2nd Half' ? '2nd Half' : '1st Half',
     durationSeconds: typeof raw.duration_seconds === 'number' ? raw.duration_seconds : 0,
@@ -566,7 +634,7 @@ const fromServer = (value: unknown, teamId: string): LiveMatch | null => {
     events: events.flatMap(item => {
       if (!item || typeof item !== 'object') return [];
       const event = item as Record<string, unknown>;
-      if (event.deleted_at || (event.kind !== 'goal' && event.kind !== 'assist' && event.kind !== 'substitution')) return [];
+      if (event.deleted_at || (event.kind !== 'goal' && event.kind !== 'assist' && event.kind !== 'substitution' && event.kind !== 'card_yellow' && event.kind !== 'card_red')) return [];
       return [{
         id: String(event.id ?? ''),
         kind: event.kind,

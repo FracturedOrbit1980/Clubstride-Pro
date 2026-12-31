@@ -20,6 +20,7 @@ export const inviteWebLink = (code: string): string => {
     const url = new URL(window.location.href);
     url.searchParams.set('invite', normaliseShareCode(code));
     url.searchParams.delete('player');
+    url.searchParams.delete('screen');
     return url.toString();
   }
   return `clubstride://invite?code=${encodeURIComponent(normaliseShareCode(code))}`;

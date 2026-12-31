@@ -18,7 +18,7 @@ export const JoinInviteCard: React.FC<{
   onJoined,
 }) => {
   const { refreshProfile } = useAuth();
-  const { selectTeam } = useClubRoster();
+  const { selectTeam, reload } = useClubRoster();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +47,7 @@ export const JoinInviteCard: React.FC<{
       return;
     }
     await refreshProfile();
+    reload();
     if (result.teamId) selectTeam(`club:${result.teamId}`);
     setBusy(false);
     setCode('');

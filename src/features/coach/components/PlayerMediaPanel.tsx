@@ -33,6 +33,7 @@ export const PlayerMediaPanel: React.FC<{
   const [cardUrls, setCardUrls] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState<(() => Promise<void>) | null>(null);
 
   const reload = useCallback(async () => {
     const nextPhoto = await readPlayerPhoto(playerId);
@@ -55,12 +56,21 @@ export const PlayerMediaPanel: React.FC<{
   const run = async (work: () => Promise<string | null>, ok: string): Promise<void> => {
     setError(null);
     setMessage(null);
-    const failure = await work();
-    if (failure) setError(failure);
-    else {
-      setMessage(ok);
-      await reload();
-      onChanged?.();
+    setRetry(null);
+    try {
+      const failure = await work();
+      if (failure) {
+        setError(uploadFailure(failure));
+        setRetry(() => () => run(work, ok));
+      } else {
+        setMessage(ok);
+        await reload();
+        onChanged?.();
+      }
+    } catch (caught) {
+      const text = caught instanceof Error ? caught.message : String(caught);
+      setError(uploadFailure(text));
+      setRetry(() => () => run(work, ok));
     }
   };
 
@@ -141,8 +151,20 @@ export const PlayerMediaPanel: React.FC<{
       ) : null}
       {message ? <Text style={styles.ok}>{message}</Text> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error && retry ? (
+        <Pressable style={state => pressStyle(styles.button, state)} onPress={() => void retry()} accessibilityRole="button" accessibilityLabel="Retry the upload">
+          <Text style={styles.buttonLabel}>Try again</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
+};
+
+const uploadFailure = (message: string): string => {
+  if (/network|fetch|offline|failed to fetch|timeout/i.test(message)) {
+    return 'The upload did not finish. It was not saved. Check the connection and try again.';
+  }
+  return `The upload was not saved: ${message}`;
 };
 
 const styles = {

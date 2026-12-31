@@ -40,7 +40,7 @@ export const CardPortrait: React.FC<{
 
   if (!clip) return null;
 
-  const skin = palette.tier === 'special' ? '#D5E4FF' : '#F3E2CC';
+    const skin = palette.tier === 'special' ? '#D5E4FF' : '#F3E2CC';
   const kit = palette.tier === 'special' ? '#163868' : '#8C6239';
 
   return (
@@ -52,32 +52,37 @@ export const CardPortrait: React.FC<{
               <SkiaImage image={image} x={photoX} y={photoY} width={photoW} height={photoH} fit="cover" />
             ) : (
               <Group>
-                <Circle cx={photoX + photoW * 0.52} cy={photoY + photoH * 0.38} r={photoW * 0.16} color={skin} />
+                <Circle cx={photoX + photoW * 0.52} cy={photoY + photoH * 0.40} r={photoW * 0.15} color={skin} opacity={0.78} />
                 <Oval
-                  x={photoX + photoW * 0.22}
-                  y={photoY + photoH * 0.52}
-                  width={photoW * 0.60}
-                  height={photoH * 0.42}
+                  x={photoX + photoW * 0.24}
+                  y={photoY + photoH * 0.54}
+                  width={photoW * 0.56}
+                  height={photoH * 0.36}
                   color={kit}
+                  opacity={0.62}
                 />
               </Group>
             )}
-            <Rect x={photoX} y={photoY} width={photoW * 0.20} height={photoH}>
-              <LinearGradient start={vec(photoX, photoY)} end={vec(photoX + photoW * 0.20, photoY)} colors={[fade, 'rgba(0,0,0,0)']} />
-            </Rect>
-            <Rect x={photoX + photoW * 0.80} y={photoY} width={photoW * 0.20} height={photoH}>
-              <LinearGradient start={vec(photoX + photoW * 0.80, photoY)} end={vec(photoX + photoW, photoY)} colors={['rgba(0,0,0,0)', fade]} />
-            </Rect>
-            <Rect x={photoX} y={photoY} width={photoW} height={photoH * 0.14}>
-              <LinearGradient start={vec(photoX, photoY)} end={vec(photoX, photoY + photoH * 0.14)} colors={[fade, 'rgba(0,0,0,0)']} />
-            </Rect>
-            <Rect x={photoX} y={photoY + photoH * 0.50} width={photoW} height={photoH * 0.50}>
-              <LinearGradient
-                start={vec(photoX, photoY + photoH * 0.50)}
-                end={vec(photoX, photoY + photoH)}
-                colors={['rgba(0,0,0,0)', fade]}
-              />
-            </Rect>
+            {showPhoto ? (
+              <>
+                <Rect x={photoX} y={photoY} width={photoW * 0.20} height={photoH}>
+                  <LinearGradient start={vec(photoX, photoY)} end={vec(photoX + photoW * 0.20, photoY)} colors={[fade, 'rgba(0,0,0,0)']} />
+                </Rect>
+                <Rect x={photoX + photoW * 0.80} y={photoY} width={photoW * 0.20} height={photoH}>
+                  <LinearGradient start={vec(photoX + photoW * 0.80, photoY)} end={vec(photoX + photoW, photoY)} colors={['rgba(0,0,0,0)', fade]} />
+                </Rect>
+                <Rect x={photoX} y={photoY} width={photoW} height={photoH * 0.14}>
+                  <LinearGradient start={vec(photoX, photoY)} end={vec(photoX, photoY + photoH * 0.14)} colors={[fade, 'rgba(0,0,0,0)']} />
+                </Rect>
+                <Rect x={photoX} y={photoY + photoH * 0.50} width={photoW} height={photoH * 0.50}>
+                  <LinearGradient
+                    start={vec(photoX, photoY + photoH * 0.50)}
+                    end={vec(photoX, photoY + photoH)}
+                    colors={['rgba(0,0,0,0)', fade]}
+                  />
+                </Rect>
+              </>
+            ) : null}
           </Group>
         </Group>
       </Canvas>

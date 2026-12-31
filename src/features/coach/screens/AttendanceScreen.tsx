@@ -364,6 +364,7 @@ export const AttendanceScreen: React.FC<{ onOpenSetup: () => void }> = ({ onOpen
   const exportRegister = async (): Promise<void> => {
     if (exporting || !membership || sessions.length === 0 || visiblePlayers.length === 0) return;
     setExportError(null);
+    setNotice(null);
     setExporting(true);
     try {
       const bytes = buildAttendanceRegisterPdf({
@@ -377,6 +378,7 @@ export const AttendanceScreen: React.FC<{ onOpenSetup: () => void }> = ({ onOpen
       const fileName = attendanceRegisterFileName(membership.teamName, weekStart);
       if (Platform.OS === 'web') {
         downloadRegisterOnWeb(bytes, fileName);
+        setNotice(`Downloaded ${fileName}.`);
       } else {
         const file = new File(Paths.cache, fileName);
         if (file.exists) file.delete();
@@ -555,9 +557,14 @@ export const AttendanceScreen: React.FC<{ onOpenSetup: () => void }> = ({ onOpen
                     <Text style={styles.sessionCounts}>{describeCounts(counts)}</Text>
                   </View>
                   {rate !== null ? (
-                    <View style={styles.rateBadge}>
-                      <Text style={styles.rateValue}>{rate}%</Text>
-                      <Text style={styles.rateLabel}>attended</Text>
+                    <View style={styles.rateBadge} accessibilityLabel={`${rate} percent attended`}>
+                      <Text style={styles.rateValue} maxFontSizeMultiplier={1.3}>{rate}%</Text>
+                      <Text style={styles.rateLabel} maxFontSizeMultiplier={1.3}>attended</Text>
+                    </View>
+                  ) : counts && counts.unmarked > 0 ? (
+                    <View style={styles.rateBadge} accessibilityLabel={`${counts.unmarked} players still unmarked`}>
+                      <Text style={styles.rateValue} maxFontSizeMultiplier={1.3}>{counts.unmarked}</Text>
+                      <Text style={styles.rateLabel} maxFontSizeMultiplier={1.3}>unmarked</Text>
                     </View>
                   ) : null}
                 </View>
@@ -590,7 +597,7 @@ export const AttendanceScreen: React.FC<{ onOpenSetup: () => void }> = ({ onOpen
                     {preview
                       ? installationId ? 'These marks save on this device for the same team in Lite and Pro. Cloud storage requires an authorized matching club team.' : 'Preview squad: marks change this screen only and are not sent anywhere.'
                       : canEdit
-                        ? 'Marks save on this phone first, then sync.'
+                        ? `Marks save ${Platform.OS === 'web' ? 'on this device' : 'on this phone'} first, then sync.`
                         : 'Only a coach or manager can change these marks.'}
                   </Text>
                   <Pressable onPress={onOpenSetup} style={styles.linkTap} accessibilityRole="button">
@@ -758,9 +765,11 @@ const styles = {
   playerName: { color: ci.color.text, fontSize: 15, fontWeight: '700' },
   playerMeta: { color: ci.color.muted, fontSize: 12 },
   playerStatus: { color: ci.color.accent, fontSize: 12, fontWeight: '700' },
-  statusRow: { flexDirection: 'row', gap: 6 },
+  statusRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   status: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: '22%',
+    minWidth: 72,
     minHeight: 44,
     paddingVertical: 10,
     borderRadius: ci.radius.control,

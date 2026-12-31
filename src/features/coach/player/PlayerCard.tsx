@@ -83,7 +83,15 @@ export const PlayerCard: React.FC<{
   };
 
   return (
-    <View style={[styles.wrap, { width: width + 16 }]} accessibilityLabel={`${name} player card, ${palette.label}${rare ? ', rare' : ''}`}>
+    <View
+      style={[styles.wrap, { width: width + 16 }]}
+      accessible
+      accessibilityRole="summary"
+      accessibilityLabel={`${name}, number ${shirtNumber}, ${(position ?? 'player')}, overall ${overall ?? 'not rated'}, pace ${statByKey.PAC ?? 'not rated'}, shooting ${statByKey.SHO ?? 'not rated'}, passing ${statByKey.PAS ?? 'not rated'}, dribbling ${statByKey.DRI ?? 'not rated'}, defending ${statByKey.DEF ?? 'not rated'}, physical ${statByKey.PHY ?? 'not rated'}, ${season.appearances} appearances, ${season.goals} goals, ${palette.label}${rare ? ', rare' : ''}${showPhoto ? '' : ', no photo yet'}`}
+    >
+      <Text style={styles.srOnly}>
+        {`${name}, shirt ${shirtNumber}, ${position ?? 'no position'}, overall ${overall ?? 'not rated'}. Pace ${statByKey.PAC ?? 'not rated'}, shooting ${statByKey.SHO ?? 'not rated'}, passing ${statByKey.PAS ?? 'not rated'}, dribbling ${statByKey.DRI ?? 'not rated'}, defending ${statByKey.DEF ?? 'not rated'}, physical ${statByKey.PHY ?? 'not rated'}.`}
+      </Text>
       <View style={{ width: width + 16, height: height + 26, alignItems: 'center' }}>
         <Animated.View style={[styles.shadow, { width: width * 0.78 }, live ? shadowStyle : null]} />
         <Animated.View
@@ -140,7 +148,7 @@ export const PlayerCard: React.FC<{
             >
               {overall ?? '–'}
             </EmbossText>
-            <Text style={[styles.pos, { color: palette.ink }]}>{(position ?? 'Player').slice(0, 3).toUpperCase()}</Text>
+            <Text style={[styles.pos, { color: palette.ink }]} maxFontSizeMultiplier={1.3}>{(position ?? 'Player').slice(0, 3).toUpperCase()}</Text>
             <View style={styles.flag} accessibilityLabel="Club pennant">
               <View style={[styles.flagStripe, { backgroundColor: ci.color.background }]} />
               <View style={[styles.flagStripe, { backgroundColor: ci.color.accent }]} />
@@ -227,4 +235,5 @@ const styles = {
   share: { minHeight: 44, borderRadius: ci.radius.control, backgroundColor: ci.color.raised, alignItems: 'center' as const, justifyContent: 'center' as const },
   shareLabel: { color: ci.color.primary, fontSize: 13, fontWeight: '800' as const },
   hint: { color: ci.color.muted, fontSize: 12, textAlign: 'center' as const },
+  srOnly: { position: 'absolute' as const, width: 1, height: 1, opacity: 0 },
 };

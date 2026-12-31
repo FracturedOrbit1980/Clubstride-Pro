@@ -4,17 +4,25 @@ import type { MatchStatus } from '../../../core/sync/matchSync';
 export type HomeAway = 'home' | 'away';
 export type ListedAs = 'starter' | 'bench';
 
+export type TeamFormat = 5 | 7 | 9 | 11;
+
+export const TEAM_FORMATS: readonly TeamFormat[] = [5, 7, 9, 11];
+
+export const isTeamFormat = (value: unknown): value is TeamFormat =>
+  value === 5 || value === 7 || value === 9 || value === 11;
+
 export interface FixtureDraft {
   opponentName: string;
   matchDate: string;
   kickoffTime: string;
   homeAway: HomeAway;
   venue: string;
+  teamFormat: TeamFormat;
 }
 
 export interface MatchEventRecord {
   id: string;
-  kind: 'goal' | 'assist' | 'substitution';
+  kind: 'goal' | 'assist' | 'substitution' | 'card_yellow' | 'card_red';
   actorPlayerId: string;
   secondPlayerId: string | null;
   linkEventId: string | null;
@@ -31,6 +39,7 @@ export interface LiveMatch {
   kickoffAt: string | null;
   venue: string;
   homeAway: HomeAway;
+  teamFormat: TeamFormat;
   status: MatchStatus;
   periodLabel: PeriodLabel;
   durationSeconds: number;
@@ -113,9 +122,11 @@ export const emptyLiveMatch = (input: {
   kickoffAt: string | null;
   venue: string;
   homeAway: HomeAway;
+  teamFormat?: TeamFormat;
   recordedAt: string;
 }): LiveMatch => ({
   ...input,
+  teamFormat: input.teamFormat ?? 7,
   status: 'scheduled',
   periodLabel: '1st Half',
   durationSeconds: 0,

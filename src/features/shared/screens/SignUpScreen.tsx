@@ -16,7 +16,7 @@ interface SignUpScreenProps {
 const emailLooksValid = (email: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
 export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onBack, onPreview, tier }) => {
-  const { signUp } = useAuth();
+  const { signUp, googleAvailable } = useAuth();
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
@@ -150,9 +150,11 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onBack, onPreview, t
           <LinkButton label="Back to preview" onPress={onPreview} />
         </View>
       ) : null}
-      <Text style={authStyles.muted}>
-        A Google account can also be used, from the sign-in screen.
-      </Text>
+      {googleAvailable ? (
+        <Text style={authStyles.muted}>
+          A Google account can also be used, from the sign-in screen.
+        </Text>
+      ) : null}
     </AuthScreen>
   );
 };
