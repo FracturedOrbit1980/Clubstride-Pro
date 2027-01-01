@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from '../../../core/context/AuthContext';
-import { mintRowId, nowIso, queueEvent, queueLineup, queueMatch, useSyncQueue } from '../../../core/sync';
+import { mintRowId, nowIso, queueEvent, queueEventUndo, queueLineup, queueMatch, useSyncQueue } from '../../../core/sync';
 import { supabase } from '../../../core/supabaseClient';
 import { ci } from '../../shared/ci';
 import { useAppLayout } from '../../shared/layout';
@@ -15,14 +15,87 @@ import {
   liveSeconds,
   minutesFromEvents,
   validateFixture,
+  withMatchDefaults,
   TEAM_FORMATS,
   isTeamFormat,
   type FixtureDraft,
   type HomeAway,
   type LiveMatch,
+  type MatchEventRecord,
+  type TeamFormat,
 } from '../match/matchDay';
+import { FormationPitch } from '../match/FormationPitch';
+import {
+  assignedPlayers,
+  benchFromSquad,
+  clearSlot,
+  customFormation,
+  defaultFormation,
+  fitsSlot,
+  placePlayer,
+  presetsFor,
+  remapToFormation,
+  slotLabelFor,
+  type FormationSlot,
+  type LineupTemplate,
+} from '../match/formation';
+import {
+  pitchFromEvents,
+  planRotation,
+  playersWhoAppeared,
+  suggestSubs,
+  type SubInterval,
+} from '../match/rotation';
 
 const storeKey = (userId: string, teamId: string) => `cs.pro.matches.v1.${userId}.${teamId}`;
+const templateKey = (userId: string, teamId: string) => `cs.pro.lineup.v1.${userId}.${teamId}`;
+
+const withFormation = (match: LiveMatch): LiveMatch => {
+  if (match.slots.length > 0) return match;
+  const formation = presetsFor(match.teamFormat).find(item => item.name === match.formationName) ?? defaultFormation(match.teamFormat);
+  return { ...match, formationName: formation.name, slots: formation.slots };
+};
+
+const placeExistingStarters = (match: LiveMatch, squad: readonly { id: string; position_tag: string | null }[]): LiveMatch => {
+  if (Object.keys(match.assignments).length > 0 || match.starters.length === 0) return match;
+  const assignments = remapToFormation(match.starters, match.slots, id => squad.find(player => player.id === id)?.position_tag ?? null);
+  return { ...match, assignments };
+};
+
+const seedDemoLineup = (match: LiveMatch, squad: readonly { id: string; position_tag: string | null }[]): LiveMatch => {
+  const formation = defaultFormation(7);
+  const order = ['Goalkeeper', 'Defender', 'Defender', 'Midfielder', 'Midfielder', 'Midfielder', 'Forward'];
+  const used = new Set<string>();
+  const starters: string[] = [];
+  for (const role of order) {
+    const pick = squad.find(player => player.position_tag === role && !used.has(player.id));
+    if (pick) {
+      used.add(pick.id);
+      starters.push(pick.id);
+    }
+  }
+  for (const player of squad) {
+    if (starters.length >= 7) break;
+    if (!used.has(player.id)) {
+      used.add(player.id);
+      starters.push(player.id);
+    }
+  }
+  const assignments = remapToFormation(starters, formation.slots, id => squad.find(player => player.id === id)?.position_tag ?? null);
+  const lineupIds = { ...match.lineupIds };
+  for (const player of squad) lineupIds[player.id] = lineupIds[player.id] ?? `demo-lineup-${player.id}`;
+  return {
+    ...match,
+    teamFormat: 7,
+    formationName: formation.name,
+    slots: formation.slots,
+    assignments,
+    starters,
+    bench: benchFromSquad(squad.map(player => player.id), assignments),
+    onPitch: [...starters],
+    lineupIds,
+  };
+};
 const formatPlayed = (seconds: number): string => (seconds > 0 && seconds < 60 ? `${Math.floor(seconds)} sec` : `${Math.floor(seconds / 60)} min`);
 
 const today = (): string => new Date().toISOString().slice(0, 10);
@@ -54,7 +127,13 @@ export const MatchDayScreen: React.FC = () => {
   const [now, setNow] = useState(Date.now());
   const [goalFor, setGoalFor] = useState<string | null>(null);
   const [assistFor, setAssistFor] = useState<string | null>(null);
-  const [subOut, setSubOut] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [queueMode, setQueueMode] = useState(false);
+  const [pending, setPending] = useState<{ outId: string; inId: string }[]>([]);
+  const [editSwap, setEditSwap] = useState<{ id: string; side: 'out' | 'in' } | null>(null);
+  const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
+  const [customRows, setCustomRows] = useState({ defenders: 2, midfielders: 3, forwards: 1 });
+  const [savedTemplate, setSavedTemplate] = useState<LineupTemplate | null>(null);
 
   const matchesRef = useRef<LiveMatch[]>([]);
   matchesRef.current = matches;
@@ -78,18 +157,17 @@ export const MatchDayScreen: React.FC = () => {
       try {
         const raw = await AsyncStorage.getItem(storeKey(userId, teamId));
         if (raw) {
-          local = (JSON.parse(raw) as LiveMatch[]).map(match => ({
-            ...match,
-            teamFormat: isTeamFormat(match.teamFormat) ? match.teamFormat : 7,
-          }));
+          local = (JSON.parse(raw) as LiveMatch[]).map(match => withFormation(withMatchDefaults(match)));
         }
+        const templateRaw = await AsyncStorage.getItem(templateKey(userId, teamId));
+        if (templateRaw) setSavedTemplate(JSON.parse(templateRaw) as LineupTemplate);
       } catch {
         local = [];
       }
       if (!preview) {
         const read = await supabase
           .from('matches')
-          .select('id, team_id, opponent_name, match_date, kickoff_at, venue, home_away, team_format, status, period_label, duration_seconds, team_goals, opponent_goals, ended_at, recorded_at, match_players(id, player_id, listed_as), match_events(id, kind, actor_player_id, second_player_id, link_event_id, period_label, match_time_seconds, recorded_at, deleted_at)')
+          .select('id, team_id, opponent_name, match_date, kickoff_at, venue, home_away, team_format, formation, status, period_label, duration_seconds, team_goals, opponent_goals, ended_at, recorded_at, match_players(id, player_id, listed_as), match_events(id, kind, actor_player_id, second_player_id, link_event_id, period_label, match_time_seconds, recorded_at, deleted_at)')
           .eq('team_id', teamId)
           .is('deleted_at', null)
           .order('match_date', { ascending: false });
@@ -102,11 +180,11 @@ export const MatchDayScreen: React.FC = () => {
             const known = byId.get(row.id);
             if (!known || row.recordedAt >= known.recordedAt) byId.set(row.id, row);
           }
-          local = [...byId.values()];
+          local = [...byId.values()].map(match => withFormation(match));
         }
       }
       if (preview && local.length === 0) {
-        local = [emptyLiveMatch({
+        const demo = emptyLiveMatch({
           id: 'demo-match',
           teamId: teamId ?? 'preview-team',
           opponentName: 'Harbour FC',
@@ -114,10 +192,20 @@ export const MatchDayScreen: React.FC = () => {
           kickoffAt: null,
           venue: 'Club pitch',
           homeAway: 'home',
-          teamFormat: 9,
+          teamFormat: 7,
           recordedAt: '2026-12-31T10:00:00.000Z',
-        })];
+        });
+        local = [seedDemoLineup(demo, previewPlayers)];
+      } else if (preview) {
+        local = local.map(match => {
+          if (match.id !== 'demo-match' || match.starters.length > 0) return match;
+          const ids = previewPlayers.map(player => player.id);
+          const lineupIds = { ...match.lineupIds };
+          for (const id of ids) lineupIds[id] = lineupIds[id] ?? `demo-lineup-${id}`;
+          return seedDemoLineup({ ...match, teamFormat: 7, lineupIds }, previewPlayers);
+        });
       }
+      local = local.map(match => placeExistingStarters(withFormation(match), previewPlayers));
       if (!alive) return;
       setMatches(local.sort((a, b) => b.matchDate.localeCompare(a.matchDate)));
       setPhase('ready');
@@ -146,7 +234,7 @@ export const MatchDayScreen: React.FC = () => {
       opponentName: stamped.opponentName,
       matchDate: stamped.matchDate,
       teamFormat: stamped.teamFormat,
-      formation: '',
+      formation: stamped.formationName,
       status: stamped.status,
       periodLabel: stamped.periodLabel,
       durationSeconds: stamped.durationSeconds,
@@ -192,7 +280,7 @@ export const MatchDayScreen: React.FC = () => {
     setError(null);
     setCreating(false);
     setActiveId(match.id);
-    await saveMatch(match, true);
+    await saveMatch(withFormation(match), true);
   };
 
   const updateActive = async (patch: (current: LiveMatch) => LiveMatch): Promise<void> => {
@@ -201,21 +289,96 @@ export const MatchDayScreen: React.FC = () => {
     await saveMatch(patch(current), true);
   };
 
-  const toggleListed = (playerId: string, listed: 'starter' | 'bench' | 'out'): void => {
+  const applyAssignments = (current: LiveMatch, assignments: Record<string, string>): LiveMatch => {
+    const starters = assignedPlayers(assignments);
+    const squadIds = players.map(player => player.id);
+    const bench = benchFromSquad(squadIds, assignments);
+    const lineupIds = { ...current.lineupIds };
+    for (const id of [...starters, ...bench]) if (!lineupIds[id]) lineupIds[id] = mintRowId();
+    return { ...current, assignments, starters, bench, lineupIds, onPitch: current.status === 'scheduled' ? starters : current.onPitch };
+  };
+
+  const chooseFormat = (format: TeamFormat): void => {
+    const formation = defaultFormation(format);
+    setCustomRows({ defenders: Math.max(1, format - 4), midfielders: 2, forwards: 1 });
+    setSelectedSlot(null);
+    void updateActive(current => applyAssignments({
+      ...current,
+      teamFormat: format,
+      formationName: formation.name,
+      slots: formation.slots,
+    }, remapToFormation(current.starters, formation.slots, id => players.find(player => player.id === id)?.position_tag ?? null)));
+  };
+
+  const chooseFormation = (name: string, slots: FormationSlot[]): void => {
+    setSelectedSlot(null);
     void updateActive(current => {
-      const starters = current.starters.filter(id => id !== playerId);
-      const bench = current.bench.filter(id => id !== playerId);
-      if (listed === 'starter') starters.push(playerId);
-      if (listed === 'bench') bench.push(playerId);
-      const lineupIds = { ...current.lineupIds };
-      if (!lineupIds[playerId]) lineupIds[playerId] = mintRowId();
-      return { ...current, starters, bench, lineupIds, onPitch: current.status === 'scheduled' ? starters : current.onPitch };
+      const onPitch = current.status === 'scheduled' ? current.starters : current.onPitch;
+      const assignments = remapToFormation(onPitch, slots, id => players.find(player => player.id === id)?.position_tag ?? null);
+      const next = applyAssignments({ ...current, formationName: name, slots }, assignments);
+      return current.status === 'scheduled' ? next : { ...next, onPitch: current.onPitch, starters: current.starters, bench: current.bench };
+    });
+  };
+
+  const placeOnSlot = (playerId: string): void => {
+    if (!active || !selectedSlot || active.status !== 'scheduled') return;
+    void updateActive(current => applyAssignments(current, placePlayer(current.assignments, selectedSlot, playerId)));
+    setSelectedSlot(null);
+  };
+
+  const saveTemplate = (): void => {
+    if (!active || !userId || !teamId) return;
+    const template: LineupTemplate = {
+      format: active.teamFormat,
+      formationName: active.formationName,
+      slots: active.slots,
+      assignments: active.assignments,
+    };
+    setSavedTemplate(template);
+    void AsyncStorage.setItem(templateKey(userId, teamId), JSON.stringify(template));
+  };
+
+  const loadTemplate = (template: LineupTemplate): void => {
+    const known = new Set(players.map(player => player.id));
+    const assignments: Record<string, string> = {};
+    for (const [slot, playerId] of Object.entries(template.assignments)) {
+      if (known.has(playerId)) assignments[slot] = playerId;
+    }
+    void updateActive(current => applyAssignments({
+      ...current,
+      teamFormat: template.format,
+      formationName: template.formationName,
+      slots: template.slots.length > 0 ? template.slots : defaultFormation(template.format).slots,
+    }, assignments));
+  };
+
+  const loadLastLineup = (): void => {
+    if (!active) return;
+    const previous = matches
+      .filter(match => match.id !== active.id && match.starters.length > 0)
+      .sort((a, b) => b.matchDate.localeCompare(a.matchDate) || b.recordedAt.localeCompare(a.recordedAt))[0];
+    if (!previous) {
+      setError('No earlier match has a lineup to load.');
+      return;
+    }
+    setError(null);
+    loadTemplate({
+      format: previous.teamFormat,
+      formationName: previous.formationName,
+      slots: previous.slots,
+      assignments: Object.keys(previous.assignments).length > 0
+        ? previous.assignments
+        : remapToFormation(previous.starters, previous.slots.length > 0 ? previous.slots : defaultFormation(previous.teamFormat).slots, id => players.find(player => player.id === id)?.position_tag ?? null),
     });
   };
 
   const startMatch = (): void => {
     if (!active || active.starters.length === 0) {
-      setError('Pick at least one starter before kick-off.');
+      setError('Place the starting lineup on the pitch before kick-off.');
+      return;
+    }
+    if (players.length >= active.teamFormat && active.starters.length < active.teamFormat) {
+      setError(`Fill all ${active.teamFormat} positions before kick-off.`);
       return;
     }
     setError(null);
@@ -288,38 +451,100 @@ export const MatchDayScreen: React.FC = () => {
     void updateActive(current => ({ ...current, teamGoals: current.teamGoals + 1, events, durationSeconds: seconds }));
   };
 
-  const recordSub = (outId: string, inId: string): void => {
-    if (!active) return;
+  const recordSubs = (swaps: readonly { outId: string; inId: string }[]): void => {
+    if (!active || swaps.length === 0) return;
     const seconds = liveSeconds(active, Date.now());
     const recordedAt = nowIso();
-    const event = {
-      id: mintRowId(),
-      kind: 'substitution' as const,
-      actorPlayerId: inId,
-      secondPlayerId: outId,
-      linkEventId: null,
-      periodLabel: active.periodLabel,
-      matchTimeSeconds: seconds,
-      recordedAt,
-    };
-    if (!preview) {
-      queueEvent(queue, {
+    const events: MatchEventRecord[] = [];
+    let onPitch = [...active.onPitch];
+    for (const swap of swaps) {
+      if (!onPitch.includes(swap.outId) || onPitch.includes(swap.inId)) continue;
+      const queued = preview
+        ? []
+        : queueEvent(queue, {
+            kind: 'substitution',
+            matchId: active.id,
+            inPlayerId: swap.inId,
+            outPlayerId: swap.outId,
+            periodLabel: active.periodLabel,
+            matchTimeSeconds: seconds,
+            recordedAt,
+          });
+      events.push({
+        id: queued[0] ?? mintRowId(),
         kind: 'substitution',
-        matchId: active.id,
-        inPlayerId: inId,
-        outPlayerId: outId,
+        actorPlayerId: swap.inId,
+        secondPlayerId: swap.outId,
+        linkEventId: null,
         periodLabel: active.periodLabel,
         matchTimeSeconds: seconds,
         recordedAt,
       });
+      onPitch = onPitch.map(playerId => (playerId === swap.outId ? swap.inId : playerId));
     }
-    setSubOut(null);
+    const assignments = { ...active.assignments };
+    for (const swap of swaps) {
+      const slotId = Object.entries(assignments).find(([, playerId]) => playerId === swap.outId)?.[0];
+      if (slotId) assignments[slotId] = swap.inId;
+    }
+    if (events.length === 0) return;
+    setPicked(null);
+    setPending([]);
     void updateActive(current => ({
       ...current,
-      events: [...current.events, event],
-      onPitch: [...current.onPitch.filter(id => id !== outId), inId],
+      events: [...current.events, ...events],
+      onPitch,
+      assignments,
       durationSeconds: seconds,
+      snoozeUntil: 0,
     }));
+  };
+
+  const undoLastSub = (): void => {
+    if (!active) return;
+    const last = [...active.events].reverse().find(event => event.kind === 'substitution');
+    if (!last) return;
+    const batch = active.events.filter(event => event.kind === 'substitution' && event.recordedAt === last.recordedAt && event.matchTimeSeconds === last.matchTimeSeconds);
+    const ids = new Set(batch.map(event => event.id));
+    if (!preview) queueEventUndo(queue, [...ids]);
+    void updateActive(current => {
+      const events = current.events.filter(event => !ids.has(event.id));
+      const onPitch = pitchFromEvents(current.starters, events);
+      return {
+        ...current,
+        events,
+        onPitch,
+        assignments: remapToFormation(onPitch, current.slots, id => players.find(player => player.id === id)?.position_tag ?? null),
+      };
+    });
+  };
+
+  const choosePlayer = (playerId: string): void => {
+    if (!active || active.status !== 'in_progress' || !canEdit) return;
+    const onPitch = active.onPitch.includes(playerId);
+    const waiting = !onPitch && (active.bench.includes(playerId) || active.starters.includes(playerId));
+    if (!onPitch && !waiting) return;
+    if (!picked) {
+      setPicked(playerId);
+      return;
+    }
+    if (picked === playerId) {
+      setPicked(null);
+      return;
+    }
+    const pickedOn = active.onPitch.includes(picked);
+    if (pickedOn === onPitch) {
+      setPicked(playerId);
+      return;
+    }
+    const outId = pickedOn ? picked : playerId;
+    const inId = pickedOn ? playerId : picked;
+    if (queueMode) {
+      setPending(current => [...current.filter(swap => swap.outId !== outId && swap.inId !== inId), { outId, inId }]);
+      setPicked(null);
+      return;
+    }
+    recordSubs([{ outId, inId }]);
   };
 
   const recordCard = (playerId: string, kind: 'card_yellow' | 'card_red'): void => {
@@ -366,6 +591,24 @@ export const MatchDayScreen: React.FC = () => {
 
   const clock = active ? liveSeconds(active, now) : 0;
   const nameOf = (id: string): string => players.find(player => player.id === id)?.full_name ?? 'Player';
+  const played = active ? minutesFromEvents(active.starters, active.bench, active.events, Math.max(clock, active.durationSeconds)) : {};
+  const suggestions = active && (active.status === 'in_progress' || active.status === 'paused')
+    ? suggestSubs({
+        onPitch: active.onPitch,
+        bench: [...active.bench, ...active.starters].filter(id => !active.onPitch.includes(id)),
+        minutes: played,
+        players: players.map(player => {
+          const slot = active.slots.find(item => active.assignments[item.id] === player.id);
+          return { id: player.id, position: slot?.role ?? player.position_tag };
+        }),
+        appeared: playersWhoAppeared(active.starters, active.events),
+      })
+    : [];
+  const overdue = active && active.status === 'in_progress' && clock >= active.snoozeUntil
+    ? active.rotation.filter(swap => swap.atSeconds <= clock && active.onPitch.includes(swap.outId) && !active.onPitch.includes(swap.inId))
+    : [];
+  const dueAt = overdue.reduce((soonest, swap) => Math.min(soonest, swap.atSeconds), Number.POSITIVE_INFINITY);
+  const due = overdue.filter(swap => swap.atSeconds === dueAt);
 
   const list = (
     <View style={styles.column}>
@@ -456,8 +699,11 @@ export const MatchDayScreen: React.FC = () => {
             <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => void updateActive(current => ({ ...current, opponentGoals: current.opponentGoals + 1 }))} accessibilityRole="button" accessibilityLabel="Opponent goal">
               <Text style={styles.secondaryLabel}>They scored</Text>
             </Pressable>
-            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => setSubOut('pick')} accessibilityRole="button" accessibilityLabel="Make a substitution">
-              <Text style={styles.secondaryLabel}>Sub</Text>
+            <Pressable style={state => pressStyle(queueMode ? styles.primary : styles.secondary, state)} onPress={() => { setQueueMode(current => !current); setPicked(null); }} accessibilityRole="button" accessibilityLabel={queueMode ? 'Stop queueing substitutions' : 'Queue several substitutions'}>
+              <Text style={queueMode ? styles.primaryLabel : styles.secondaryLabel}>{queueMode ? 'Queueing' : 'Queue subs'}</Text>
+            </Pressable>
+            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={undoLastSub} accessibilityRole="button" accessibilityLabel="Undo the last substitution">
+              <Text style={styles.secondaryLabel}>Undo sub</Text>
             </Pressable>
             <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => setCardFor('card_yellow')} accessibilityRole="button" accessibilityLabel="Record a yellow card">
               <Text style={styles.secondaryLabel}>Yellow</Text>
@@ -516,21 +762,274 @@ export const MatchDayScreen: React.FC = () => {
         </View>
       ) : null}
 
-      {subOut ? (
+      {active.status === 'scheduled' && canEdit ? (
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>{subOut === 'pick' ? 'Who comes off?' : 'Who comes on?'}</Text>
-          {(subOut === 'pick' ? active.onPitch : [...active.bench, ...active.starters].filter(id => !active.onPitch.includes(id))).map(id => (
-            <Pressable
-              key={id}
-              style={state => pressStyle(styles.playerPick, state)}
-              onPress={() => {
-                if (subOut === 'pick') setSubOut(id);
-                else recordSub(subOut, id);
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={nameOf(id)}
-            >
+          <Text style={styles.cardTitle}>1. Match format</Text>
+          <Text style={styles.meta}>Pick the format, then the shape. The same format chips are used when the fixture is created.</Text>
+          <View style={styles.row}>
+            {TEAM_FORMATS.map(format => (
+              <Pressable key={format} style={state => pressStyle([styles.chip, active.teamFormat === format && styles.chipOn], state)} onPress={() => chooseFormat(format)} accessibilityRole="button" accessibilityLabel={`${format}-a-side${active.teamFormat === format ? ', selected' : ''}`}>
+                <Text style={[styles.chipLabel, active.teamFormat === format && styles.chipLabelOn]}>{format}v{format}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      {active.status === 'scheduled' && canEdit ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>2. Formation</Text>
+          <View style={styles.row}>
+            {presetsFor(active.teamFormat).map(formation => (
+              <Pressable key={formation.name} style={state => pressStyle([styles.chip, active.formationName === formation.name && styles.chipOn], state)} onPress={() => chooseFormation(formation.name, formation.slots)} accessibilityRole="button" accessibilityLabel={`Formation ${formation.name}`}>
+                <Text style={[styles.chipLabel, active.formationName === formation.name && styles.chipLabelOn]}>{formation.name}</Text>
+              </Pressable>
+            ))}
+            <Pressable style={state => pressStyle([styles.chip, active.formationName.startsWith('Custom') && styles.chipOn], state)} onPress={() => {
+              const built = customFormation(active.teamFormat, customRows.defenders, customRows.midfielders, customRows.forwards);
+              if (built) chooseFormation(built.name, built.slots);
+            }} accessibilityRole="button" accessibilityLabel="Custom formation">
+              <Text style={[styles.chipLabel, active.formationName.startsWith('Custom') && styles.chipLabelOn]}>Custom</Text>
+            </Pressable>
+          </View>
+          <Text style={styles.meta}>Custom rows must add up to {active.teamFormat - 1} outfield players.</Text>
+          <View style={styles.row}>
+            {(['defenders', 'midfielders', 'forwards'] as const).map(row => (
+              <View key={row} style={styles.row}>
+                <Pressable style={state => pressStyle(styles.chip, state)} onPress={() => setCustomRows(current => ({ ...current, [row]: Math.max(0, current[row] - 1) }))} accessibilityRole="button" accessibilityLabel={`Fewer ${row}`}>
+                  <Text style={styles.chipLabel}>−</Text>
+                </Pressable>
+                <Text style={styles.playerName}>{customRows[row]} {row}</Text>
+                <Pressable style={state => pressStyle(styles.chip, state)} onPress={() => setCustomRows(current => ({ ...current, [row]: current[row] + 1 }))} accessibilityRole="button" accessibilityLabel={`More ${row}`}>
+                  <Text style={styles.chipLabel}>+</Text>
+                </Pressable>
+              </View>
+            ))}
+          </View>
+          <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => {
+            const built = customFormation(active.teamFormat, customRows.defenders, customRows.midfielders, customRows.forwards);
+            if (!built) setError(`Custom rows must add up to ${active.teamFormat - 1}.`);
+            else {
+              setError(null);
+              chooseFormation(built.name, built.slots);
+            }
+          }} accessibilityRole="button" accessibilityLabel="Apply custom formation">
+            <Text style={styles.secondaryLabel}>Apply custom layout</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {active.status === 'scheduled' && canEdit ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>3. Starting lineup</Text>
+          <Text style={styles.meta}>{selectedSlot ? 'Now tap a player to place them in that slot.' : 'Tap a slot, then tap a player. Players left over are the bench.'}</Text>
+          <View style={layout.split ? styles.setupSplit : undefined}>
+            <View style={layout.split ? styles.setupPitch : undefined}>
+              <FormationPitch
+                slots={active.slots}
+                assignments={active.assignments}
+                selectedSlot={selectedSlot}
+                nameOf={nameOf}
+                fitOf={(slot, playerId) => fitsSlot(players.find(player => player.id === playerId)?.position_tag, slot.role)}
+                onSelectSlot={slotId => setSelectedSlot(current => current === slotId ? null : slotId)}
+                height={layout.phone ? 420 : 480}
+              />
+            </View>
+            <View style={layout.split ? styles.setupList : undefined}>
+              {selectedSlot && active.assignments[selectedSlot] ? (
+                <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => {
+                  void updateActive(current => applyAssignments(current, clearSlot(current.assignments, selectedSlot)));
+                  setSelectedSlot(null);
+                }} accessibilityRole="button" accessibilityLabel="Clear selected slot">
+                  <Text style={styles.secondaryLabel}>Clear slot</Text>
+                </Pressable>
+              ) : null}
+              {players.map(player => {
+                const slot = active.slots.find(item => active.assignments[item.id] === player.id);
+                const selected = active.slots.find(item => item.id === selectedSlot);
+                const hint = selected
+                  ? fitsSlot(player.position_tag, selected.role) ? `Fits ${selected.label}` : `${player.position_tag ?? 'No position'} · slot wants ${selected.role}`
+                  : slot ? `Starting · ${slot.label}` : 'Bench';
+                return (
+                  <Pressable key={player.id} style={state => pressStyle([styles.boardRow, selected && fitsSlot(player.position_tag, selected.role) && styles.boardOn], state)} onPress={() => placeOnSlot(player.id)} accessibilityRole="button" accessibilityLabel={`${player.full_name}, ${hint}`}>
+                    <Text style={styles.playerName}>{player.shirt_number} {player.full_name}</Text>
+                    <Text style={styles.meta}>{hint}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+          <Text style={styles.cardTitle}>4. Bench</Text>
+          <Text style={styles.meta}>{active.bench.length === 0 ? 'Everyone is on the pitch.' : active.bench.map(id => nameOf(id)).join(', ')}</Text>
+          <View style={styles.row}>
+            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={saveTemplate} accessibilityRole="button" accessibilityLabel="Save lineup template">
+              <Text style={styles.secondaryLabel}>Save template</Text>
+            </Pressable>
+            {savedTemplate ? (
+              <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => loadTemplate(savedTemplate)} accessibilityRole="button" accessibilityLabel="Load saved lineup template">
+                <Text style={styles.secondaryLabel}>Load template</Text>
+              </Pressable>
+            ) : null}
+            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={loadLastLineup} accessibilityRole="button" accessibilityLabel="Load last match lineup">
+              <Text style={styles.secondaryLabel}>Load last lineup</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
+      {(active.status === 'in_progress' || active.status === 'paused') && canEdit ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Formation · {active.formationName}</Text>
+          <Text style={styles.meta}>Change the shape and the players on the pitch move to the new slots.</Text>
+          <View style={styles.row}>
+            {presetsFor(active.teamFormat).map(formation => (
+              <Pressable key={formation.name} style={state => pressStyle([styles.chip, active.formationName === formation.name && styles.chipOn], state)} onPress={() => chooseFormation(formation.name, formation.slots)} accessibilityRole="button" accessibilityLabel={`Change formation to ${formation.name}`}>
+                <Text style={[styles.chipLabel, active.formationName === formation.name && styles.chipLabelOn]}>{formation.name}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <FormationPitch
+            slots={active.slots}
+            assignments={active.assignments}
+            selectedSlot={null}
+            nameOf={nameOf}
+            fitOf={(slot, playerId) => fitsSlot(players.find(player => player.id === playerId)?.position_tag, slot.role)}
+            onSelectSlot={() => undefined}
+            height={layout.phone ? 360 : 420}
+          />
+        </View>
+      ) : null}
+
+      {active.status === 'scheduled' && canEdit ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>5. Rotation plan</Text>
+          <Text style={styles.meta}>Set how often to rotate. The plan aims for equal minutes and you can change any swap.</Text>
+          <View style={styles.row}>
+            {INTERVALS.map(option => (
+              <Pressable key={option.label} style={state => pressStyle([styles.chip, sameInterval(active.subInterval, option.value) && styles.chipOn], state)} onPress={() => void updateActive(current => ({ ...current, subInterval: option.value }))} accessibilityRole="button" accessibilityLabel={option.label}>
+                <Text style={[styles.chipLabel, sameInterval(active.subInterval, option.value) && styles.chipLabelOn]}>{option.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <View style={styles.row}>
+            {[40, 50, 60].map(minutes => (
+              <Pressable key={minutes} style={state => pressStyle([styles.chip, active.planMinutes === minutes && styles.chipOn], state)} onPress={() => void updateActive(current => ({ ...current, planMinutes: minutes }))} accessibilityRole="button" accessibilityLabel={`${minutes} minute match`}>
+                <Text style={[styles.chipLabel, active.planMinutes === minutes && styles.chipLabelOn]}>{minutes} min</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Pressable style={state => pressStyle(styles.primary, state)} onPress={() => void updateActive(current => ({
+            ...current,
+            rotation: planRotation({
+              starters: current.starters,
+              bench: current.bench,
+              players: players.map(player => ({ id: player.id, position: current.slots.find(slot => current.assignments[slot.id] === player.id)?.role ?? player.position_tag })),
+              interval: current.subInterval,
+              matchSeconds: current.planMinutes * 60,
+              mintId: mintRowId,
+            }),
+          }))} accessibilityRole="button" accessibilityLabel="Generate rotation plan">
+            <Text style={styles.primaryLabel}>Generate plan</Text>
+          </Pressable>
+          {active.rotation.map(swap => (
+            <View key={swap.id} style={styles.squadRow}>
+              <Text style={styles.playerName}>{formatClock(swap.atSeconds)} · {nameOf(swap.inId)} on for {nameOf(swap.outId)}</Text>
+              <View style={styles.row}>
+                <Pressable style={state => pressStyle(styles.chip, state)} onPress={() => setEditSwap({ id: swap.id, side: 'out' })} accessibilityRole="button" accessibilityLabel={`Change who comes off at ${formatClock(swap.atSeconds)}`}>
+                  <Text style={styles.chipLabel}>Change off</Text>
+                </Pressable>
+                <Pressable style={state => pressStyle(styles.chip, state)} onPress={() => setEditSwap({ id: swap.id, side: 'in' })} accessibilityRole="button" accessibilityLabel={`Change who comes on at ${formatClock(swap.atSeconds)}`}>
+                  <Text style={styles.chipLabel}>Change on</Text>
+                </Pressable>
+                <Pressable style={state => pressStyle(styles.chip, state)} onPress={() => void updateActive(current => ({ ...current, rotation: current.rotation.filter(item => item.id !== swap.id) }))} accessibilityRole="button" accessibilityLabel="Remove planned swap">
+                  <Text style={styles.chipLabel}>Remove</Text>
+                </Pressable>
+              </View>
+            </View>
+          ))}
+          {editSwap ? (
+            <View>
+              <Text style={styles.meta}>{editSwap.side === 'out' ? 'Who comes off in this slot?' : 'Who comes on in this slot?'}</Text>
+              {[...active.starters, ...active.bench].map(id => (
+                <Pressable key={id} style={state => pressStyle(styles.playerPick, state)} onPress={() => {
+                  void updateActive(current => ({
+                    ...current,
+                    rotation: current.rotation.map(swap => swap.id === editSwap.id ? { ...swap, [editSwap.side === 'out' ? 'outId' : 'inId']: id } : swap),
+                  }));
+                  setEditSwap(null);
+                }} accessibilityRole="button" accessibilityLabel={nameOf(id)}>
+                  <Text style={styles.playerName}>{nameOf(id)}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+          <Pressable style={state => pressStyle(styles.go, state)} onPress={startMatch} accessibilityRole="button" accessibilityLabel="Kick off">
+            <Text style={styles.goLabel}>6. Kick off</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {due.length > 0 && active.status === 'in_progress' ? (
+        <View style={styles.remind}>
+          <Text style={styles.remindTitle}>Subs due</Text>
+          {due.map(swap => (
+            <Text key={swap.id} style={styles.remindText}>{nameOf(swap.inId)} on for {nameOf(swap.outId)}</Text>
+          ))}
+          <View style={styles.row}>
+            <Pressable style={state => pressStyle(styles.go, state)} onPress={() => recordSubs(due.map(swap => ({ outId: swap.outId, inId: swap.inId })))} accessibilityRole="button" accessibilityLabel="Make these subs">
+              <Text style={styles.goLabel}>Make these subs</Text>
+            </Pressable>
+            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => void updateActive(current => ({ ...current, snoozeUntil: clock + 120 }))} accessibilityRole="button" accessibilityLabel="Snooze substitution reminder">
+              <Text style={styles.secondaryLabel}>Snooze 2 min</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
+      {active.status === 'in_progress' && suggestions.length > 0 ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Suggested subs</Text>
+          {suggestions.map(item => (
+            <Pressable key={`${item.outId}-${item.inId}`} style={state => pressStyle(styles.suggest, state)} onPress={() => queueMode ? setPending(current => [...current, { outId: item.outId, inId: item.inId }]) : recordSubs([{ outId: item.outId, inId: item.inId }])} accessibilityRole="button" accessibilityLabel={`Bring ${nameOf(item.inId)} on for ${nameOf(item.outId)}`}>
+              <Text style={styles.playerName}>{nameOf(item.inId)} on for {nameOf(item.outId)}</Text>
+              <Text style={styles.meta}>{item.reason}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+
+      {pending.length > 0 ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Queued swaps</Text>
+          {pending.map(swap => (
+            <Text key={`${swap.outId}-${swap.inId}`} style={styles.meta}>{nameOf(swap.inId)} on for {nameOf(swap.outId)}</Text>
+          ))}
+          <View style={styles.row}>
+            <Pressable style={state => pressStyle(styles.go, state)} onPress={() => recordSubs(pending)} accessibilityRole="button" accessibilityLabel="Confirm queued substitutions">
+              <Text style={styles.goLabel}>Confirm {pending.length} {pending.length === 1 ? 'sub' : 'subs'}</Text>
+            </Pressable>
+            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => setPending([])} accessibilityRole="button" accessibilityLabel="Clear queued substitutions">
+              <Text style={styles.secondaryLabel}>Clear</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
+      {active.status === 'in_progress' || active.status === 'paused' ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>On the pitch</Text>
+          <Text style={styles.meta}>{picked ? `Selected ${nameOf(picked)}. Tap a player on the other side to swap.` : 'Tap a player, then tap someone on the bench.'}</Text>
+          {active.onPitch.map(id => (
+            <Pressable key={id} style={state => pressStyle([styles.boardRow, picked === id && styles.boardOn], state)} onPress={() => choosePlayer(id)} accessibilityRole="button" accessibilityLabel={`${nameOf(id)}, ${formatPlayed(played[id] ?? 0)}, on the pitch`}>
+              <Text style={styles.playerName}>{slotLabelFor(active.assignments, active.slots, id) ? `${slotLabelFor(active.assignments, active.slots, id)} · ` : ''}{nameOf(id)}</Text>
+              <Text style={styles.minutes}>{formatPlayed(played[id] ?? 0)}</Text>
+            </Pressable>
+          ))}
+          <Text style={styles.cardTitle}>Bench</Text>
+          {[...active.bench, ...active.starters].filter(id => !active.onPitch.includes(id)).map(id => (
+            <Pressable key={id} style={state => pressStyle([styles.boardRow, picked === id && styles.boardOn], state)} onPress={() => choosePlayer(id)} accessibilityRole="button" accessibilityLabel={`${nameOf(id)}, ${formatPlayed(played[id] ?? 0)}, on the bench`}>
               <Text style={styles.playerName}>{nameOf(id)}</Text>
+              <Text style={styles.minutes}>{formatPlayed(played[id] ?? 0)}</Text>
             </Pressable>
           ))}
         </View>
@@ -543,18 +1042,7 @@ export const MatchDayScreen: React.FC = () => {
           return (
             <View key={player.id} style={styles.squadRow}>
               <Text style={styles.playerName}>{player.shirt_number} {player.full_name}</Text>
-              {canEdit && active.status === 'scheduled' ? (
-                <View style={styles.row}>
-                  <Pressable style={state => pressStyle([styles.chip, listed === 'starter' && styles.chipOn], state)} onPress={() => toggleListed(player.id, 'starter')} accessibilityRole="button" accessibilityLabel={`${player.full_name} starter`}>
-                    <Text style={[styles.chipLabel, listed === 'starter' && styles.chipLabelOn]}>Start</Text>
-                  </Pressable>
-                  <Pressable style={state => pressStyle([styles.chip, listed === 'bench' && styles.chipOn], state)} onPress={() => toggleListed(player.id, 'bench')} accessibilityRole="button" accessibilityLabel={`${player.full_name} bench`}>
-                    <Text style={[styles.chipLabel, listed === 'bench' && styles.chipLabelOn]}>Bench</Text>
-                  </Pressable>
-                </View>
-              ) : (
-                <Text style={styles.meta}>{active.status === 'completed' ? formatPlayed(minutesFromEvents(active.starters, active.bench, active.events, Math.max(active.durationSeconds, 1))[player.id] ?? 0) : active.onPitch.includes(player.id) ? 'On pitch' : listed === 'out' ? 'Not in squad' : listed}</Text>
-              )}
+              <Text style={styles.meta}>{active.status === 'scheduled' ? (listed === 'starter' ? 'Starting' : listed === 'bench' ? 'Bench' : 'Not placed') : active.status === 'completed' || active.status === 'in_progress' || active.status === 'paused' ? formatPlayed(played[player.id] ?? 0) : listed}</Text>
             </View>
           );
         })}
@@ -562,10 +1050,10 @@ export const MatchDayScreen: React.FC = () => {
 
       {active.events.length > 0 ? (
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Events</Text>
+          <Text style={styles.cardTitle}>Match log</Text>
           {active.events.map(event => (
             <Text key={event.id} style={styles.meta}>
-              {formatClock(event.matchTimeSeconds)} · {event.kind === 'substitution' ? `${nameOf(event.actorPlayerId)} on for ${nameOf(event.secondPlayerId ?? '')}` : event.kind === 'card_yellow' ? `Yellow card ${nameOf(event.actorPlayerId)}` : event.kind === 'card_red' ? `Red card ${nameOf(event.actorPlayerId)}` : `${event.kind} ${nameOf(event.actorPlayerId)}`}
+              {formatClock(event.matchTimeSeconds)} · {event.kind === 'substitution' ? `Sub: ${nameOf(event.actorPlayerId)} on for ${nameOf(event.secondPlayerId ?? '')}` : event.kind === 'card_yellow' ? `Yellow card ${nameOf(event.actorPlayerId)}` : event.kind === 'card_red' ? `Red card ${nameOf(event.actorPlayerId)}` : `${event.kind} ${nameOf(event.actorPlayerId)}`}
             </Text>
           ))}
         </View>
@@ -644,6 +1132,13 @@ const fromServer = (value: unknown, teamId: string): LiveMatch | null => {
     bench,
     lineupIds,
     onPitch: starters,
+    subInterval: { kind: 'every', minutes: 10 },
+    planMinutes: 40,
+    rotation: [],
+    snoozeUntil: 0,
+    formationName: typeof raw.formation === 'string' && raw.formation ? raw.formation : '2-3-1',
+    slots: [],
+    assignments: {},
     events: events.flatMap(item => {
       if (!item || typeof item !== 'object') return [];
       const event = item as Record<string, unknown>;
@@ -661,6 +1156,17 @@ const fromServer = (value: unknown, teamId: string): LiveMatch | null => {
     }),
   };
 };
+
+const INTERVALS: { label: string; value: SubInterval }[] = [
+  { label: 'Every 5 min', value: { kind: 'every', minutes: 5 } },
+  { label: 'Every 10 min', value: { kind: 'every', minutes: 10 } },
+  { label: 'Every 15 min', value: { kind: 'every', minutes: 15 } },
+  { label: 'Each half', value: { kind: 'half' } },
+  { label: 'Each quarter', value: { kind: 'quarter' } },
+];
+
+const sameInterval = (left: SubInterval, right: SubInterval): boolean =>
+  left.kind === right.kind && (left.kind !== 'every' || right.kind !== 'every' || left.minutes === right.minutes);
 
 const styles = {
   flex: { flex: 1 },
@@ -692,5 +1198,15 @@ const styles = {
   chipLabelOn: { color: ci.color.onAccent },
   squadRow: { gap: 8, paddingVertical: 6, borderTopWidth: 1, borderTopColor: ci.color.border },
   playerPick: { minHeight: 48, justifyContent: 'center' as const, borderTopWidth: 1, borderTopColor: ci.color.border },
-  playerName: { color: ci.color.text, fontSize: 15, fontWeight: '700' as const },
+  playerName: { color: ci.color.text, fontSize: 15, fontWeight: '700' as const, flexShrink: 1 },
+  boardRow: { minHeight: 48, flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'space-between' as const, gap: 8, paddingHorizontal: 10, borderRadius: ci.radius.control, backgroundColor: ci.color.raised },
+  boardOn: { borderWidth: 2, borderColor: ci.color.accent },
+  minutes: { color: ci.color.primary, fontSize: 14, fontWeight: '800' as const, fontVariant: ['tabular-nums' as const] },
+  suggest: { gap: 2, paddingVertical: 8, borderTopWidth: 1, borderTopColor: ci.color.border },
+  remind: { padding: 14, borderRadius: ci.radius.card, backgroundColor: ci.color.accent, gap: 8 },
+  remindTitle: { color: ci.color.onAccent, fontSize: 16, fontWeight: '800' as const },
+  remindText: { color: ci.color.onAccent, fontSize: 14, fontWeight: '700' as const },
+  setupSplit: { flexDirection: 'row' as const, gap: 12, alignItems: 'flex-start' as const },
+  setupPitch: { flex: 1.1, minWidth: 0 },
+  setupList: { flex: 1, minWidth: 0, gap: 8 },
 };
