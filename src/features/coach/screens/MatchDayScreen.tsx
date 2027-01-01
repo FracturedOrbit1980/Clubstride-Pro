@@ -96,7 +96,7 @@ const seedDemoLineup = (match: LiveMatch, squad: readonly { id: string; position
     lineupIds,
   };
 };
-const formatPlayed = (seconds: number): string => (seconds > 0 && seconds < 60 ? `${Math.floor(seconds)} sec` : `${Math.floor(seconds / 60)} min`);
+const formatPlayed = (seconds: number): string => formatClock(seconds);
 
 const today = (): string => new Date().toISOString().slice(0, 10);
 
