@@ -13,10 +13,11 @@ import { ci } from '../../shared/ci';
 import { formatDay } from '../../coach/attendance/week';
 import { parseTrainingSettings } from '../../coach/attendance/trainingDays';
 import type { Scores } from '../../coach/player/assessment';
+import { previewAssessment, previewTrainingSettings } from '../../shared/demo';
 
 export const PlayerHomeScreen: React.FC = () => {
   const { user } = useAuth();
-  const { membership, previewPlayers, loading: rosterLoading } = useClubRoster();
+  const { membership, previewPlayers, preview, loading: rosterLoading } = useClubRoster();
   const player = previewPlayers[0] ?? null;
   const [scores, setScores] = useState<Scores>({});
   const [season, setSeason] = useState({ appearances: 0, minutes: 0, goals: 0, assists: 0 });
@@ -36,6 +37,17 @@ export const PlayerHomeScreen: React.FC = () => {
         return;
       }
       setLoading(true);
+      if (preview) {
+        setScores(previewAssessment(player.id).scores);
+        setSeason({ appearances: 2, minutes: 48, goals: 1, assists: 1 });
+        setFixtures([{ id: 'demo-fixture', label: 'Sat 3 Jan · Harbour FC' }]);
+        const training = previewTrainingSettings().days;
+        setDays(training.length ? `Training days: ${training.join(', ')}` : 'No training days set');
+        setPending(false);
+        setPhotoUrl(null);
+        setLoading(false);
+        return;
+      }
       const [assessment, lineup, events, matches, settings, photo] = await Promise.all([
         supabase.from('player_assessments').select('id, player_id, scores, coach_notes, recorded_at').eq('player_id', player.id).is('deleted_at', null).order('recorded_at', { ascending: false }).limit(1),
         supabase.from('match_players').select('player_id, recorded_seconds').eq('player_id', player.id),
@@ -62,9 +74,9 @@ export const PlayerHomeScreen: React.FC = () => {
     return () => {
       alive = false;
     };
-  }, [membership?.teamId, membership?.teamName, player?.id, reloadKey, rosterLoading]);
+  }, [membership?.teamId, membership?.teamName, player?.id, preview, reloadKey, rosterLoading]);
 
-  if (!user) {
+  if (!user && !preview) {
     return <View style={styles.center}><Text style={styles.meta}>Sign in with your player invite to see your card.</Text></View>;
   }
 

@@ -54,7 +54,7 @@ const MATCH_SELECT = 'id, team_id, title, opponent_name, match_date, team_format
   'match_events(id, kind, actor_player_id, second_player_id, link_event_id, period_label, match_time_seconds, recorded_at, deleted_at)';
 
 export const ClubRosterProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { preview: signedOut, user, memberships, status } = useAuth();
+  const { preview: signedOut, user, memberships, status, demoRole } = useAuth();
   const { queue, attached, pending, blocked, flushing } = useSyncQueue();
   const [roster, setRoster] = useState<LiteRoster | null>(null);
   const [deviceRoster, setDeviceRoster] = useState<LiteRoster | null>(null);
@@ -191,7 +191,7 @@ export const ClubRosterProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     ? memberships.find(m => choice === `club:${m.teamId}`) ?? (matching.length === 1 ? matching[0] : null)
       ?? (parentOnly || (!roster && !sourceWarning) ? memberships.find(m => m.role !== 'parent' && m.role !== 'player') ?? memberships[0] : null) ?? null : null;
   const local = selectedClub ? null : roster && !roster.cloudTeamId && !roster.ownerId ? roster : null;
-  const membership = selectedClub ?? (local ? localMembership(local) : signedOut && !roster && !sourceWarning ? DEMO_MEMBERSHIP : null);
+  const membership = selectedClub ?? (local ? localMembership(local) : signedOut && !roster && !sourceWarning ? { ...DEMO_MEMBERSHIP, role: demoRole ?? 'coach' } : null);
   const currentScope = selectedClub && user ? `${user.id}:${selectedClub.teamId}:${selectedClub.role}` : '';
   scope.current = currentScope;
   const dataPreview = !!local || signedOut;
