@@ -24,7 +24,7 @@ interface SignInScreenProps {
 const emailLooksValid = (email: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
 export const SignInScreen: React.FC<SignInScreenProps> = ({ onCreateAccount, onForgotPassword, onBack, tier }) => {
-  const { signIn, signInWithGoogle, googleAvailable, linkError, clearLinkError } = useAuth();
+  const { signIn, signInWithGoogle, googleAvailable, linkError, clearLinkError, startDemo } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState<'password' | 'google' | null>(null);
@@ -137,6 +137,14 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({ onCreateAccount, onF
           <LinkButton label="Back to preview" onPress={onBack} />
         </View>
       ) : null}
+
+      <SecondaryButton
+        label="Try the demo"
+        onPress={() => startDemo('manager')}
+      />
+      <Text style={authStyles.muted}>
+        Demo uses sample data for manager, coach, parent and player. Nothing is saved to a club. Real sign-in stays available when the club database is back.
+      </Text>
 
       <PrivacyPolicyLink />
     </AuthScreen>

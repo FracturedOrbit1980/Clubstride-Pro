@@ -61,7 +61,7 @@ type RootView = ProTab | 'lite' | 'player';
 type AuthView = 'signIn' | 'signUp' | 'forgot';
 
 const Root: React.FC = () => {
-  const { status, recovery, preview: authPreview, user, refreshProfile } = useAuth();
+  const { status, recovery, preview: authPreview, user, refreshProfile, demoRole, startDemo, endDemo } = useAuth();
   const { membership, local, preview, previewPlayers, revision, warning } = useClubRoster();
   const layout = useAppLayout();
   const rosterScope = `${local?.installationId ?? (authPreview ? 'demo' : 'cloud')}|${user?.id ?? ''}|${membership?.teamId ?? ''}|${membership?.role ?? ''}`;
@@ -290,6 +290,11 @@ const Root: React.FC = () => {
             void AsyncStorage.setItem('cs.onboarded.v1', '1');
             setOnboarded(true);
           }}
+          onDemo={() => {
+            void AsyncStorage.setItem('cs.onboarded.v1', '1');
+            setOnboarded(true);
+            startDemo('manager');
+          }}
           onSignIn={() => {
             void AsyncStorage.setItem('cs.onboarded.v1', '1');
             setOnboarded(true);
@@ -300,7 +305,7 @@ const Root: React.FC = () => {
     );
   }
 
-  if (status === 'signedOut' && showAuth) {
+  if (status === 'signedOut' && showAuth && !demoRole) {
     const back = () => {
       setShowAuth(false);
       setAuthView('signIn');
@@ -405,7 +410,10 @@ const Root: React.FC = () => {
                 {authPreview ? (
                   <Pressable
                     style={styles.headerSignIn}
-                    onPress={() => setShowAuth(true)}
+                    onPress={() => {
+                      endDemo();
+                      setShowAuth(true);
+                    }}
                     accessibilityRole="button"
                     accessibilityLabel="Sign in"
                   >
@@ -414,7 +422,30 @@ const Root: React.FC = () => {
                 ) : null}
               </View>
             </View>
-            {authPreview && !local ? (
+            {demoRole ? (
+              <View style={styles.previewBanner}>
+                <Text style={styles.previewTitle}>Demo · sample data</Text>
+                <Text style={styles.previewBody}>
+                  You are walking through Clubstride FC as {demoRole}. Nothing here is saved to a club.
+                </Text>
+                <View style={styles.demoRoles}>
+                  {(['manager', 'coach', 'parent', 'player'] as const).map(role => (
+                    <Pressable
+                      key={role}
+                      onPress={() => startDemo(role)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`View the demo as ${role}`}
+                      style={[styles.demoChip, demoRole === role && styles.demoChipOn]}
+                    >
+                      <Text style={[styles.demoChipLabel, demoRole === role && styles.demoChipLabelOn]}>{role}</Text>
+                    </Pressable>
+                  ))}
+                  <Pressable onPress={() => { endDemo(); setShowAuth(true); }} accessibilityRole="button" accessibilityLabel="Leave the demo" style={styles.demoChip}>
+                    <Text style={styles.demoChipLabel}>Leave demo</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : authPreview && !local ? (
               <View style={styles.previewBanner}>
                 <Text style={styles.previewTitle}>Sample squad</Text>
                 <Text style={styles.previewBody}>
@@ -559,4 +590,9 @@ const styles = {
   actionLabel: { color: ci.color.primary, fontSize: 14, fontWeight: '700' },
   firstHint: { marginHorizontal: 12, marginTop: 8, minHeight: 48, borderRadius: ci.radius.control, backgroundColor: ci.color.go, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
   firstHintLabel: { color: ci.color.onGo, fontSize: 15, fontWeight: '800' },
+  demoRoles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
+  demoChip: { minHeight: 40, paddingHorizontal: 12, borderRadius: ci.radius.chip, backgroundColor: ci.color.raised, justifyContent: 'center' },
+  demoChipOn: { backgroundColor: ci.color.accent },
+  demoChipLabel: { color: ci.color.primary, fontSize: 13, fontWeight: '800', textTransform: 'capitalize' },
+  demoChipLabelOn: { color: ci.color.onAccent },
 } as const;

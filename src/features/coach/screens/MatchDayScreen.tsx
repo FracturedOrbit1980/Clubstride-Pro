@@ -105,6 +105,19 @@ export const MatchDayScreen: React.FC = () => {
           local = [...byId.values()];
         }
       }
+      if (preview && local.length === 0) {
+        local = [emptyLiveMatch({
+          id: 'demo-match',
+          teamId: teamId ?? 'preview-team',
+          opponentName: 'Harbour FC',
+          matchDate: '2027-01-03',
+          kickoffAt: null,
+          venue: 'Club pitch',
+          homeAway: 'home',
+          teamFormat: 9,
+          recordedAt: '2026-12-31T10:00:00.000Z',
+        })];
+      }
       if (!alive) return;
       setMatches(local.sort((a, b) => b.matchDate.localeCompare(a.matchDate)));
       setPhase('ready');

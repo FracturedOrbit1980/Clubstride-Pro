@@ -8,18 +8,18 @@ import { createClient } from '@supabase/supabase-js';
 export const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 export const anonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 
-// Fail at import, not at the first request. With a placeholder URL the client still
-// constructs happily and every call comes back as an opaque fetch error mid-match.
-if (!url || !anonKey || url.includes('YOUR_SUPABASE')) {
-  throw new Error(
-    'Supabase is not configured. Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY in .env, then restart Metro with --clear.',
-  );
-}
+/** False when this build has no club database. Demo mode still runs on the bundled sample. */
+export const supabaseConfigured = Boolean(url && anonKey && !url.includes('YOUR_SUPABASE'));
+
+// A missing database must not stop the app opening. Sign-in says so, and Try the demo
+// uses the sample squad. A configured build still talks to the real project.
+const clientUrl = supabaseConfigured ? url! : 'https://unavailable.supabase.co';
+const clientKey = supabaseConfigured ? anonKey! : 'unconfigured';
 
 // Untyped until the migration is applied and types are generated:
 //   supabase gen types typescript --linked > src/types/database.types.ts
 // then restore createClient<Database>. A hand-written stand-in would autocomplete wrong.
-export const supabase = createClient(url, anonKey, {
+export const supabase = createClient(clientUrl, clientKey, {
   auth: {
     storage: AsyncStorage,
     persistSession: true,

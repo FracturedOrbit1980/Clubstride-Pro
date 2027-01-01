@@ -11,7 +11,7 @@ import type { Session, User } from '@supabase/supabase-js';
 import { Linking, Platform } from 'react-native';
 import { createURL } from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
-import { anonKey, supabase, url as supabaseUrl } from '../supabaseClient';
+import { anonKey, supabase, supabaseConfigured, url as supabaseUrl } from '../supabaseClient';
 
 export type Tier = 'lite' | 'pro';
 export type TeamRole = 'manager' | 'coach' | 'parent' | 'player';
@@ -64,6 +64,10 @@ interface AuthContextValue {
   clearRecovery: () => void;
   /** Signed out: the app runs on the bundled sample squad instead of the club database. */
   preview: boolean;
+  /** Sample-data walkthrough. Null when the visitor is only looking at the signed-out sample. */
+  demoRole: TeamRole | null;
+  startDemo: (role: TeamRole) => void;
+  endDemo: () => void;
   linkError: string | null;
   clearLinkError: () => void;
   signOut: () => Promise<void>;
@@ -216,6 +220,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [recovery, setRecovery] = useState<RecoveryState>({ active: false, checking: false, error: null });
   const [linkError, setLinkError] = useState<string | null>(null);
   const [googleAvailable, setGoogleAvailable] = useState(false);
+  const [demoRole, setDemoRole] = useState<TeamRole | null>(null);
 
   const settled = useRef(false);
   const profileLoadedFor = useRef<string | null>(null);
@@ -334,6 +339,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!active || settled.current) return;
       settled.current = true;
       applySession(existing);
+    }).catch(() => {
+      if (!active || settled.current) return;
+      settled.current = true;
+      applySession(null);
     });
 
     return () => {
@@ -409,12 +418,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       memberships,
       status,
       preview: status === 'signedOut',
+      demoRole,
+      startDemo: role => setDemoRole(role),
+      endDemo: () => setDemoRole(null),
       roleForTeam: teamId => memberships.find(m => m.teamId === teamId)?.role ?? null,
       isStaff: teamId => {
         const role = memberships.find(m => m.teamId === teamId)?.role;
         return role === 'manager' || role === 'coach';
       },
       signIn: async (email, password) => {
+        if (!supabaseConfigured) return 'The club database is not connected in this build. Try the demo to look around.';
+        setDemoRole(null);
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (!error) return null;
         if (/email not confirmed/i.test(error.message)) {
@@ -516,7 +530,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return null;
       },
     }),
-    [session, user, tier, memberships, status, recovery, linkError, googleAvailable, loadProfile, handleCallbackUrl],
+    [session, user, tier, memberships, status, recovery, linkError, googleAvailable, demoRole, loadProfile, handleCallbackUrl],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -74,7 +74,17 @@ export const ClubAdminScreen: React.FC<{
       if (!alive) return undefined;
       setLinks(DEMO_LINKS);
       setAdults(DEMO_ADULTS);
-      setInvites([]);
+      setInvites([{
+        id: 'demo-invite-parent',
+        teamId: teamId ?? 'preview-team',
+        role: 'parent',
+        code: 'DEMO2345',
+        expiresAt: '2027-01-08T00:00:00.000Z',
+        useCount: 0,
+        maxUses: 1,
+        revokedAt: null,
+        playerIds: ['preview-player-1'],
+      }]);
       setRatings(seeded);
       setPhase('ready');
       return undefined;
@@ -432,7 +442,7 @@ export const ClubAdminScreen: React.FC<{
             <Pressable style={state => pressStyle(styles.reload, state)} onPress={createInvite} accessibilityRole="button" accessibilityLabel="Create invite">
               <Text style={styles.reloadLabel}>Create invite</Text>
             </Pressable>
-          ) : <Text style={styles.hint}>Sign in as a manager to create a real invite.</Text>}
+          ) : <Text style={styles.hint}>Demo invite DEMO2345 is sample data. Sign in as a manager to create a real invite.</Text>}
           {invites.map(invite => (
             <View key={invite.id} style={styles.adultBlock}>
               <Text style={styles.listName}>{invite.code}</Text>

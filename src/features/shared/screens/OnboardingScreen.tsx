@@ -14,7 +14,8 @@ const ROLES = [
 export const OnboardingScreen: React.FC<{
   onSample: () => void;
   onSignIn: () => void;
-}> = ({ onSample, onSignIn }) => {
+  onDemo: () => void;
+}> = ({ onSample, onSignIn, onDemo }) => {
   const layout = useAppLayout();
   return (
     <ScrollView contentContainerStyle={[styles.screen, { paddingHorizontal: layout.gutter }]}>
@@ -30,8 +31,11 @@ export const OnboardingScreen: React.FC<{
             <Text style={styles.meta} maxFontSizeMultiplier={ci.fontCap}>{role.body}</Text>
           </View>
         ))}
-        <Pressable onPress={onSignIn} accessibilityRole="button" accessibilityLabel="Sign in" style={state => pressStyle(styles.primary, state)}>
-          <Text style={styles.primaryLabel} maxFontSizeMultiplier={ci.fontCap}>Sign in</Text>
+        <Pressable onPress={onDemo} accessibilityRole="button" accessibilityLabel="Try the demo" style={state => pressStyle(styles.primary, state)}>
+          <Text style={styles.primaryLabel} maxFontSizeMultiplier={ci.fontCap}>Try the demo</Text>
+        </Pressable>
+        <Pressable onPress={onSignIn} accessibilityRole="button" accessibilityLabel="Sign in" style={state => pressStyle(styles.secondary, state)}>
+          <Text style={styles.secondaryLabel} maxFontSizeMultiplier={ci.fontCap}>Sign in</Text>
         </Pressable>
         <Pressable onPress={onSample} accessibilityRole="button" accessibilityLabel="Look at a sample squad" style={state => pressStyle(styles.secondary, state)}>
           <Text style={styles.secondaryLabel} maxFontSizeMultiplier={ci.fontCap}>Look at a sample squad</Text>
