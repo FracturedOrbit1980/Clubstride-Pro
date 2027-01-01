@@ -32,6 +32,7 @@ async function main(): Promise<void> {
   assert('a rotation plan creates swaps', plan.length > 0, plan);
   assert('every planned swap names two different players', plan.every(swap => swap.outId !== swap.inId));
   assert('the first wave prefers a like-for-like defender', plan.some(swap => swap.atSeconds === 600 && swap.inId === 'def2' && swap.outId === 'def'), plan);
+  assert('the rotation never brings an outfield player on for the keeper', plan.every(swap => swap.outId !== 'gk' && swap.inId !== 'gk'), plan);
 
   const suggestions = suggestSubs({
     onPitch: ['def', 'mid'],
@@ -47,6 +48,19 @@ async function main(): Promise<void> {
   });
   assert('a player who has not come on is suggested first', suggestions[0]?.inId === 'def2' || suggestions[0]?.inId === 'fwd2', suggestions);
   assert('the defender with more minutes is the like-for-like player to come off', suggestions.some(item => item.inId === 'def2' && item.outId === 'def'), suggestions);
+  assert('a forward is not suggested on for a player in another position', !suggestions.some(item => item.inId === 'fwd2'), suggestions);
+  const keeperSafe = suggestSubs({
+    onPitch: ['gk', 'fwd'],
+    bench: ['fwd2'],
+    minutes: { gk: 600, fwd: 600, fwd2: 0 },
+    players: [
+      { id: 'gk', position: 'Goalkeeper' },
+      { id: 'fwd', position: 'Forward' },
+      { id: 'fwd2', position: 'Forward' },
+    ],
+    appeared: new Set(['gk', 'fwd']),
+  });
+  assert('a waiting forward comes on for the forward, not the keeper', keeperSafe.length === 1 && keeperSafe[0]?.outId === 'fwd' && keeperSafe[0]?.inId === 'fwd2', keeperSafe);
 
   assert('a swap puts the bench player on the pitch', applySwap(['def', 'mid'], 'def', 'def2').join(',') === 'def2,mid');
   assert('a swap ignores a player who is already on', applySwap(['def', 'mid'], 'def', 'mid').join(',') === 'def,mid');

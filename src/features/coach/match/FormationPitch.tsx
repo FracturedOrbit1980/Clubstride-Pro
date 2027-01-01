@@ -4,6 +4,11 @@ import { ci } from '../../shared/ci';
 import { pressStyle } from '../../shared/press';
 import type { FormationSlot } from './formation';
 
+const shortName = (name: string): string => {
+  const parts = name.trim().split(/\s+/);
+  return parts[parts.length - 1] ?? name;
+};
+
 export const FormationPitch: React.FC<{
   slots: readonly FormationSlot[];
   assignments: Record<string, string>;
@@ -36,7 +41,7 @@ export const FormationPitch: React.FC<{
           ], state)}
         >
           <Text style={styles.slotLabel}>{slot.label}</Text>
-          <Text style={styles.slotName} numberOfLines={1}>{playerId ? nameOf(playerId) : 'Tap'}</Text>
+          <Text style={styles.slotName} numberOfLines={1}>{playerId ? shortName(nameOf(playerId)) : 'Tap'}</Text>
         </Pressable>
       );
     })}

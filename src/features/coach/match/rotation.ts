@@ -15,8 +15,21 @@ export interface SquadPlayer {
   position: string | null;
 }
 
-const samePosition = (left: string | null, right: string | null): boolean =>
-  Boolean(left && right && left.trim().toLowerCase() === right.trim().toLowerCase());
+const roleOf = (value: string | null): string | null => {
+  if (!value) return null;
+  const key = value.trim().toLowerCase();
+  if (key === 'gk' || key === 'goalkeeper' || key === 'keeper') return 'gk';
+  if (key === 'def' || key === 'defender' || key === 'defence' || key === 'defense') return 'def';
+  if (key === 'mid' || key === 'midfielder' || key === 'midfield') return 'mid';
+  if (key === 'fwd' || key === 'forward' || key === 'striker' || key === 'attacker') return 'fwd';
+  return key;
+};
+
+const samePosition = (left: string | null, right: string | null): boolean => {
+  const a = roleOf(left);
+  const b = roleOf(right);
+  return Boolean(a && b && a === b);
+};
 
 /** Times a rotation wave is due, not counting kick-off or the final whistle. */
 export function rotationMarks(interval: SubInterval, matchSeconds: number): number[] {
@@ -69,10 +82,11 @@ export function planRotation(input: {
 
     const waves = Math.min(bench.length, onPitch.length);
     for (let index = 0; index < waves; index += 1) {
-      const off = [...onPitch].sort((a, b) => (minutes[b] ?? 0) - (minutes[a] ?? 0) || a.localeCompare(b))[0];
-      if (!off) break;
       const waiting = [...bench].sort((a, b) => (minutes[a] ?? 0) - (minutes[b] ?? 0) || a.localeCompare(b));
-      const fit = waiting.find(id => samePosition(positionOf(id), positionOf(off))) ?? waiting[0];
+      const ranked = [...onPitch].sort((a, b) => (minutes[b] ?? 0) - (minutes[a] ?? 0) || a.localeCompare(b));
+      const off = ranked.find(id => waiting.some(candidate => samePosition(positionOf(candidate), positionOf(id))));
+      if (!off) break;
+      const fit = waiting.find(id => samePosition(positionOf(id), positionOf(off)));
       if (!fit) break;
       if ((minutes[off] ?? 0) - (minutes[fit] ?? 0) < 60 && index > 0) break;
       swaps.push({ id: input.mintId(), atSeconds: at, outId: off, inId: fit });
@@ -113,7 +127,7 @@ export function suggestSubs(input: {
     const candidates = input.onPitch
       .filter(id => !takenOff.has(id))
       .sort((a, b) => (input.minutes[b] ?? 0) - (input.minutes[a] ?? 0) || a.localeCompare(b));
-    const fit = candidates.find(id => samePosition(positionOf(id), positionOf(inId))) ?? candidates[0];
+    const fit = candidates.find(id => samePosition(positionOf(id), positionOf(inId)));
     if (!fit || takenOn.has(inId)) continue;
     if ((input.minutes[fit] ?? 0) <= (input.minutes[inId] ?? 0) && input.appeared.has(inId)) continue;
     takenOff.add(fit);
