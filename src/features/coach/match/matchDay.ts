@@ -1,5 +1,7 @@
 import type { PeriodLabel } from '../../../core/sync/contracts';
 import type { MatchStatus } from '../../../core/sync/matchSync';
+import type { FormationSlot } from './formation';
+import type { PlannedSwap, SubInterval } from './rotation';
 
 export type HomeAway = 'home' | 'away';
 export type ListedAs = 'starter' | 'bench';
@@ -54,6 +56,13 @@ export interface LiveMatch {
   lineupIds: Record<string, string>;
   onPitch: string[];
   events: MatchEventRecord[];
+  subInterval: SubInterval;
+  planMinutes: number;
+  rotation: PlannedSwap[];
+  snoozeUntil: number;
+  formationName: string;
+  slots: FormationSlot[];
+  assignments: Record<string, string>;
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -114,6 +123,18 @@ export const minutesFromEvents = (
   return played;
 };
 
+export const withMatchDefaults = (match: LiveMatch): LiveMatch => ({
+  ...match,
+  teamFormat: isTeamFormat(match.teamFormat) ? match.teamFormat : 7,
+  subInterval: match.subInterval ?? { kind: 'every', minutes: 10 },
+  planMinutes: typeof match.planMinutes === 'number' && match.planMinutes > 0 ? match.planMinutes : 40,
+  rotation: Array.isArray(match.rotation) ? match.rotation : [],
+  snoozeUntil: typeof match.snoozeUntil === 'number' ? match.snoozeUntil : 0,
+  formationName: typeof match.formationName === 'string' && match.formationName ? match.formationName : '2-3-1',
+  slots: Array.isArray(match.slots) ? match.slots : [],
+  assignments: match.assignments && typeof match.assignments === 'object' ? match.assignments : {},
+});
+
 export const emptyLiveMatch = (input: {
   id: string;
   teamId: string;
@@ -140,4 +161,11 @@ export const emptyLiveMatch = (input: {
   lineupIds: {},
   onPitch: [],
   events: [],
+  subInterval: { kind: 'every', minutes: 10 },
+  planMinutes: 40,
+  rotation: [],
+  snoozeUntil: 0,
+  formationName: '2-3-1',
+  slots: [],
+  assignments: {},
 });

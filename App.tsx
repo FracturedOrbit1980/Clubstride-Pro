@@ -426,7 +426,7 @@ const Root: React.FC = () => {
               <View style={styles.previewBanner}>
                 <Text style={styles.previewTitle}>Demo · sample data</Text>
                 <Text style={styles.previewBody}>
-                  You are walking through Clubstride FC as {demoRole}. Nothing here is saved to a club.
+                  {layout.phone ? 'Sample data. Nothing is saved to a club.' : `You are walking through Clubstride FC as ${demoRole}. Nothing here is saved to a club.`}
                 </Text>
                 <View style={styles.demoRoles}>
                   {(['manager', 'coach', 'parent', 'player'] as const).map(role => (
@@ -577,7 +577,7 @@ const styles = {
   headerChipLabel: { color: ci.color.text, fontSize: 13, fontWeight: '700' },
   headerSignIn: { minHeight: 44, paddingHorizontal: 14, borderRadius: ci.radius.chip, backgroundColor: ci.color.primary, justifyContent: 'center' },
   headerSignInLabel: { color: ci.color.onPrimary, fontSize: 13, fontWeight: '800' },
-  previewBanner: { marginHorizontal: 16, marginBottom: 8, padding: 12, borderRadius: ci.radius.card, backgroundColor: ci.color.surface, gap: 4 },
+  previewBanner: { marginHorizontal: 16, marginBottom: 8, padding: 10, borderRadius: ci.radius.card, backgroundColor: ci.color.surface, gap: 4 },
   previewTitle: { color: ci.color.accent, fontSize: 13, fontWeight: '800' },
   previewBody: { color: ci.color.muted, fontSize: 13, lineHeight: 18 },
   tabBody: { flex: 1, flexDirection: 'row' },
@@ -590,8 +590,8 @@ const styles = {
   actionLabel: { color: ci.color.primary, fontSize: 14, fontWeight: '700' },
   firstHint: { marginHorizontal: 12, marginTop: 8, minHeight: 48, borderRadius: ci.radius.control, backgroundColor: ci.color.go, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
   firstHintLabel: { color: ci.color.onGo, fontSize: 15, fontWeight: '800' },
-  demoRoles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
-  demoChip: { minHeight: 40, paddingHorizontal: 12, borderRadius: ci.radius.chip, backgroundColor: ci.color.raised, justifyContent: 'center' },
+  demoRoles: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
+  demoChip: { minHeight: 36, paddingHorizontal: 10, borderRadius: ci.radius.chip, backgroundColor: ci.color.raised, justifyContent: 'center' },
   demoChipOn: { backgroundColor: ci.color.accent },
   demoChipLabel: { color: ci.color.primary, fontSize: 13, fontWeight: '800', textTransform: 'capitalize' },
   demoChipLabelOn: { color: ci.color.onAccent },
