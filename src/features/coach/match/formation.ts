@@ -176,6 +176,40 @@ export function remapToFormation(
   return assignments;
 }
 
+export interface SlotBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** Place a slot on a phone pitch so a full row stays inside the touchline and clear of its neighbours. */
+export function slotBox(slot: FormationSlot, pitchWidth: number, slots: readonly FormationSlot[], pitchHeight = 420): SlotBox {
+  const row = slots.filter(item => Math.abs(item.y - slot.y) < 1).sort((a, b) => a.x - b.x);
+  const gap = 4;
+  const width = Math.max(34, Math.min(64, Math.floor((pitchWidth - 8 - gap * Math.max(0, row.length - 1)) / Math.max(1, row.length))));
+  const height = 44;
+  const total = row.length * width + Math.max(0, row.length - 1) * gap;
+  const start = Math.max(4, (pitchWidth - total) / 2);
+  const index = Math.max(0, row.findIndex(item => item.id === slot.id));
+  const left = start + index * (width + gap);
+  const top = Math.max(4, Math.min(pitchHeight - height - 4, (slot.y / 100) * pitchHeight - height / 2));
+  return { left, top, width, height };
+}
+
+export function slotsOverlap(boxes: readonly SlotBox[]): boolean {
+  for (let i = 0; i < boxes.length; i += 1) {
+    for (let j = i + 1; j < boxes.length; j += 1) {
+      const a = boxes[i];
+      const b = boxes[j];
+      if (!a || !b) continue;
+      const separate = a.left + a.width <= b.left || b.left + b.width <= a.left || a.top + a.height <= b.top || b.top + b.height <= a.top;
+      if (!separate) return true;
+    }
+  }
+  return false;
+}
+
 export function slotLabelFor(assignments: Record<string, string>, slots: readonly FormationSlot[], playerId: string): string | null {
   const slotId = Object.entries(assignments).find(([, occupant]) => occupant === playerId)?.[0];
   return slots.find(slot => slot.id === slotId)?.label ?? null;
