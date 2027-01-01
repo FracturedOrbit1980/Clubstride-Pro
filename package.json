@@ -5,6 +5,7 @@
   "private": true,
   "scripts": {
     "start": "expo start",
+    "build": "setup-skia-web public && expo export --platform web",
     "android": "expo start --android",
     "typecheck": "tsc --noEmit",
     "test:outbox": "node scripts/run-harness.mjs",
