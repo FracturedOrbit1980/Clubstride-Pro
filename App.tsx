@@ -28,6 +28,7 @@ import { SyncStatusBanner } from './src/features/shared/components/SyncStatusBan
 import { BrandLockup } from './src/features/shared/components/BrandLockup';
 import { COACH_TABS, MANAGER_TABS, PARENT_TABS, PLAYER_TABS, TabBar, type ProTab } from './src/features/shared/components/TabBar';
 import { ClubAdminScreen } from './src/features/admin/screens/ClubAdminScreen';
+import { ClubOfficeScreen } from './src/features/admin/screens/ClubOfficeScreen';
 import { PlayerHomeScreen } from './src/features/player/screens/PlayerHomeScreen';
 import { OnboardingScreen } from './src/features/shared/screens/OnboardingScreen';
 import { ci } from './src/features/shared/ci';
@@ -86,6 +87,7 @@ const Root: React.FC = () => {
   const isPlayer = membership?.role === 'player' && !local;
   // The club page belongs to the seat that assigns the others, so a coach keeps the three-tab dock.
   const isManager = membership?.role === 'manager' && !local;
+  const isCoach = membership?.role === 'coach' && !local;
   const homeView: ProTab = isPlayer ? 'card' : isParent ? 'family' : 'squad';
 
   useEffect(() => {
@@ -348,7 +350,7 @@ const Root: React.FC = () => {
     if (!layout.split) go('player');
   };
 
-  const tabs = isPlayer ? PLAYER_TABS : isParent ? PARENT_TABS : isManager ? MANAGER_TABS : COACH_TABS;
+  const tabs = isPlayer ? PLAYER_TABS : isParent ? PARENT_TABS : isManager || isCoach ? MANAGER_TABS : COACH_TABS;
   const showSplitPlayer = layout.split && selectedPlayer && (view === homeView || view === 'player');
 
   return (
@@ -490,7 +492,12 @@ const Root: React.FC = () => {
                       go('register');
                     }} /></View> : null}
                     {view === 'match' ? <View style={styles.pane}><MatchDayScreen key={rosterScope} /></View> : null}
-                    {view === 'club' ? <View style={styles.pane}><ClubAdminScreen key={`${rosterScope}|${clubSection}`} onOpenPlayer={openPlayer} initialSection={clubSection} /></View> : null}
+                    {view === 'club' ? (
+                      <View style={styles.pane}>
+                        <ClubOfficeScreen role={isManager ? 'manager' : 'coach'} />
+                        {isManager ? <ClubAdminScreen key={`${rosterScope}|${clubSection}`} onOpenPlayer={openPlayer} initialSection={clubSection} /> : null}
+                      </View>
+                    ) : null}
                   </>
                 )}
                 {showSplitPlayer && selectedPlayer ? (

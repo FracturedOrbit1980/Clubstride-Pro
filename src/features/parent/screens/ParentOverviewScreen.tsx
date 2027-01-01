@@ -26,6 +26,7 @@ import { parseAssessmentRow } from '../../coach/player/assessmentSync';
 import { useClubRoster } from '../../shared/ClubRosterProvider';
 import { ci } from '../../shared/ci';
 import { JoinInviteCard } from '../../shared/components/JoinInviteCard';
+import { FamilyFeesCard } from '../../admin/club/FamilyFeesCard';
 import { PlayerCard } from '../../coach/player/PlayerCard';
 import { PlayerMediaPanel } from '../../coach/components/PlayerMediaPanel';
 import { seasonFromRows, type SeasonCardStats } from '../../coach/player/cardStats';
@@ -234,6 +235,7 @@ export const ParentOverviewScreen: React.FC<{
 
   return (
     <ScrollView contentContainerStyle={styles.screen}>
+      <FamilyFeesCard squadPlayerIds={children.map(child => child.id)} />
       <View style={styles.header}>
         <View style={styles.headerText}>
           <Text style={styles.title}>Family</Text>

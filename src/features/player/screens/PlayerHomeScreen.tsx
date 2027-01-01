@@ -14,6 +14,7 @@ import { formatDay } from '../../coach/attendance/week';
 import { parseTrainingSettings } from '../../coach/attendance/trainingDays';
 import type { Scores } from '../../coach/player/assessment';
 import { previewAssessment, previewTrainingSettings } from '../../shared/demo';
+import { FamilyFeesCard } from '../../admin/club/FamilyFeesCard';
 
 export const PlayerHomeScreen: React.FC = () => {
   const { user } = useAuth();
@@ -82,6 +83,7 @@ export const PlayerHomeScreen: React.FC = () => {
 
   return (
     <ScrollView contentContainerStyle={styles.screen}>
+      {player ? <FamilyFeesCard squadPlayerIds={[player.id]} /> : null}
       <Text style={styles.title}>My card</Text>
       <Text style={styles.meta}>{membership?.teamName ?? 'Your squad'} · read-only, except your photo</Text>
       {loading || rosterLoading ? <ActivityIndicator color={ci.color.primary} /> : null}
