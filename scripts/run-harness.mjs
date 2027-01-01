@@ -21,3 +21,4 @@ await (await import('./club-match-harness.ts')).done;
 await (await import('./rotation-harness.ts')).done;
 await (await import('./formation-harness.ts')).done;
 await (await import('./clock-harness.ts')).done;
+await (await import('./club-office-harness.ts')).done;

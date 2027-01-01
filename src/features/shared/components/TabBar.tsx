@@ -15,6 +15,7 @@ export const COACH_TABS: readonly TabOption[] = [
   { key: 'register', label: 'Register' },
   { key: 'training', label: 'Training' },
   { key: 'match', label: 'Match' },
+  { key: 'club', label: 'Club' },
   { key: 'settings', label: 'Settings' },
 ];
 

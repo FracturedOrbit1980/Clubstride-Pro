@@ -51,6 +51,12 @@ SELECT id, public FROM storage.buckets WHERE id IN ('player-photos', 'official-c
 
 Both buckets must stay private. The app reads them with signed URLs.
 
+## Club office
+
+Do not apply `supabase/migrations/20270101180000_club_office.sql` until the club database is ready. It adds the member register, restricted medical notes, club teams, coach licences, fee items, and the payment ledger. Row-level security lets managers write, coaches read their teams, and families read only their own child's payment rows. Medical notes have no parent or player policy. The ledger stores EFT, cash, and card-machine references only. It has no card-number column.
+
+The expected checks are in `scripts/club-office-rls.sql`. Run them only on a local database after the migration is applied.
+
 ## Hosted project
 
 When the club is ready, apply the same files with `supabase db push` or the SQL editor, as the `postgres` role. Do not paste a service-role key into the app.
