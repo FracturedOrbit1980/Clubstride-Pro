@@ -40,6 +40,15 @@ import {
   type LineupTemplate,
 } from '../match/formation';
 import {
+  addedSeconds,
+  defaultHalfMinutes,
+  displaySeconds,
+  nextPhaseAfterBreak,
+  phaseLabel,
+  syncPeriodLabel,
+  type PeriodShape,
+} from '../match/clock';
+import {
   pitchFromEvents,
   planRotation,
   playersWhoAppeared,
@@ -134,6 +143,8 @@ export const MatchDayScreen: React.FC = () => {
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
   const [customRows, setCustomRows] = useState({ defenders: 2, midfielders: 3, forwards: 1 });
   const [savedTemplate, setSavedTemplate] = useState<LineupTemplate | null>(null);
+  const [previewLineup, setPreviewLineup] = useState(false);
+  const [htReady, setHtReady] = useState(false);
 
   const matchesRef = useRef<LiveMatch[]>([]);
   matchesRef.current = matches;
@@ -295,18 +306,26 @@ export const MatchDayScreen: React.FC = () => {
     const bench = benchFromSquad(squadIds, assignments);
     const lineupIds = { ...current.lineupIds };
     for (const id of [...starters, ...bench]) if (!lineupIds[id]) lineupIds[id] = mintRowId();
-    return { ...current, assignments, starters, bench, lineupIds, onPitch: current.status === 'scheduled' ? starters : current.onPitch };
+    if (current.phase === 'break') {
+      const onPitch = assignedPlayers(assignments);
+      return { ...current, assignments, lineupIds, onPitch, bench: benchFromSquad(players.map(player => player.id), assignments) };
+    }
+    if (current.status !== 'scheduled') return { ...current, assignments, lineupIds };
+    return { ...current, assignments, starters, bench, lineupIds, onPitch: starters };
   };
 
   const chooseFormat = (format: TeamFormat): void => {
     const formation = defaultFormation(format);
-    setCustomRows({ defenders: Math.max(1, format - 4), midfielders: 2, forwards: 1 });
+    setCustomRows(format === 5 ? { defenders: 1, midfielders: 2, forwards: 1 } : format === 9 ? { defenders: 3, midfielders: 3, forwards: 2 } : format === 11 ? { defenders: 4, midfielders: 3, forwards: 3 } : { defenders: 2, midfielders: 3, forwards: 1 });
     setSelectedSlot(null);
+    setPreviewLineup(false);
     void updateActive(current => applyAssignments({
       ...current,
       teamFormat: format,
       formationName: formation.name,
       slots: formation.slots,
+      halfMinutes: defaultHalfMinutes(format),
+      planMinutes: defaultHalfMinutes(format) * 2,
     }, remapToFormation(current.starters, formation.slots, id => players.find(player => player.id === id)?.position_tag ?? null)));
   };
 
@@ -321,7 +340,7 @@ export const MatchDayScreen: React.FC = () => {
   };
 
   const placeOnSlot = (playerId: string): void => {
-    if (!active || !selectedSlot || active.status !== 'scheduled') return;
+    if (!active || !selectedSlot || (active.status !== 'scheduled' && active.phase !== 'break')) return;
     void updateActive(current => applyAssignments(current, placePlayer(current.assignments, selectedSlot, playerId)));
     setSelectedSlot(null);
   };
@@ -386,11 +405,57 @@ export const MatchDayScreen: React.FC = () => {
       ...current,
       status: 'in_progress',
       periodLabel: '1st Half',
+      phase: 'first',
+      periodIndex: 1,
+      periodStartElapsed: 0,
       clockStartedAt: new Date().toISOString(),
       elapsedBeforeRun: 0,
       durationSeconds: 0,
       onPitch: [...current.starters],
     }));
+    setPreviewLineup(false);
+  };
+
+  const resumeClock = (): void => {
+    void updateActive(current => ({ ...current, status: 'in_progress', clockStartedAt: new Date().toISOString() }));
+  };
+
+  const endPeriod = (): void => {
+    if (!active) return;
+    const last = active.periodShape === 'quarters' ? active.periodIndex >= 4 : active.periodIndex >= 2;
+    if (last) {
+      finishMatch();
+      return;
+    }
+    const seconds = liveSeconds(active, Date.now());
+    void updateActive(current => ({
+      ...current,
+      status: 'paused',
+      phase: 'break',
+      durationSeconds: seconds,
+      elapsedBeforeRun: seconds,
+      clockStartedAt: null,
+    }));
+    setHtReady(false);
+  };
+
+  const startNextPeriod = (): void => {
+    if (!active) return;
+    const next = nextPhaseAfterBreak(active.periodShape, active.periodIndex);
+    if (next.phase === 'full') {
+      finishMatch();
+      return;
+    }
+    void updateActive(current => ({
+      ...current,
+      status: 'in_progress',
+      phase: next.phase,
+      periodIndex: next.periodIndex,
+      periodLabel: syncPeriodLabel(next.phase, next.periodIndex, current.periodShape),
+      periodStartElapsed: current.elapsedBeforeRun,
+      clockStartedAt: new Date().toISOString(),
+    }));
+    setHtReady(false);
   };
 
   const pauseClock = (next: Partial<LiveMatch>): void => {
@@ -418,7 +483,7 @@ export const MatchDayScreen: React.FC = () => {
         actorPlayerId: scorer,
         secondPlayerId: null,
         linkEventId: null,
-        periodLabel: active.periodLabel,
+        periodLabel: syncPeriodLabel(active.phase, active.periodIndex, active.periodShape),
         matchTimeSeconds: seconds,
         recordedAt,
       },
@@ -430,7 +495,7 @@ export const MatchDayScreen: React.FC = () => {
         actorPlayerId: assist,
         secondPlayerId: null,
         linkEventId: goalId,
-        periodLabel: active.periodLabel,
+        periodLabel: syncPeriodLabel(active.phase, active.periodIndex, active.periodShape),
         matchTimeSeconds: seconds,
         recordedAt,
       });
@@ -441,7 +506,7 @@ export const MatchDayScreen: React.FC = () => {
         matchId: active.id,
         scorerPlayerId: scorer,
         assisterPlayerId: assist,
-        periodLabel: active.periodLabel,
+        periodLabel: syncPeriodLabel(active.phase, active.periodIndex, active.periodShape),
         matchTimeSeconds: seconds,
         recordedAt,
       });
@@ -466,7 +531,7 @@ export const MatchDayScreen: React.FC = () => {
             matchId: active.id,
             inPlayerId: swap.inId,
             outPlayerId: swap.outId,
-            periodLabel: active.periodLabel,
+            periodLabel: syncPeriodLabel(active.phase, active.periodIndex, active.periodShape),
             matchTimeSeconds: seconds,
             recordedAt,
           });
@@ -476,7 +541,7 @@ export const MatchDayScreen: React.FC = () => {
         actorPlayerId: swap.inId,
         secondPlayerId: swap.outId,
         linkEventId: null,
-        periodLabel: active.periodLabel,
+        periodLabel: syncPeriodLabel(active.phase, active.periodIndex, active.periodShape),
         matchTimeSeconds: seconds,
         recordedAt,
       });
@@ -557,7 +622,7 @@ export const MatchDayScreen: React.FC = () => {
       actorPlayerId: playerId,
       secondPlayerId: null,
       linkEventId: null,
-      periodLabel: active.periodLabel,
+      periodLabel: syncPeriodLabel(active.phase, active.periodIndex, active.periodShape),
       matchTimeSeconds: seconds,
       recordedAt,
     };
@@ -566,7 +631,7 @@ export const MatchDayScreen: React.FC = () => {
         kind,
         matchId: active.id,
         playerId,
-        periodLabel: active.periodLabel,
+        periodLabel: syncPeriodLabel(active.phase, active.periodIndex, active.periodShape),
         matchTimeSeconds: seconds,
         recordedAt,
       });
@@ -582,6 +647,7 @@ export const MatchDayScreen: React.FC = () => {
     void updateActive(current => ({
       ...current,
       status: 'completed',
+      phase: 'full',
       durationSeconds: played,
       elapsedBeforeRun: played,
       clockStartedAt: null,
@@ -589,9 +655,19 @@ export const MatchDayScreen: React.FC = () => {
     }));
   };
 
-  const clock = active ? liveSeconds(active, now) : 0;
+  const elapsed = active ? liveSeconds(active, now) : 0;
+  const clock = active ? displaySeconds({
+    phase: active.phase,
+    shape: active.periodShape,
+    halfMinutes: active.halfMinutes,
+    periodIndex: active.periodIndex,
+    elapsedSeconds: elapsed,
+    periodStartElapsed: active.periodStartElapsed,
+  }) : 0;
+  const added = active ? addedSeconds(clock, active.phase, active.periodShape, active.halfMinutes, active.periodIndex) : 0;
+  const periodText = active ? phaseLabel(active.phase, active.periodShape, active.periodIndex) : '';
   const nameOf = (id: string): string => players.find(player => player.id === id)?.full_name ?? 'Player';
-  const played = active ? minutesFromEvents(active.starters, active.bench, active.events, Math.max(clock, active.durationSeconds)) : {};
+  const played = active ? minutesFromEvents(active.starters, active.bench, active.events, Math.max(elapsed, active.durationSeconds)) : {};
   const suggestions = active && (active.status === 'in_progress' || active.status === 'paused')
     ? suggestSubs({
         onPitch: active.onPitch,
@@ -680,18 +756,23 @@ export const MatchDayScreen: React.FC = () => {
       <Text style={styles.title}>{active.homeAway === 'home' ? 'Home' : 'Away'} v {active.opponentName}</Text>
       <Text style={styles.meta} maxFontSizeMultiplier={1.3}>{active.matchDate}{active.venue ? ` · ${active.venue}` : ''} · {active.teamFormat ?? 7}v{active.teamFormat ?? 7}</Text>
       <View style={styles.card}>
+        <Text style={styles.period}>{periodText}</Text>
         <Text style={styles.clock}>{formatClock(clock)}</Text>
+        {added > 0 ? <Text style={styles.meta}>Added time +{formatClock(added)}</Text> : null}
+        {active.status === 'paused' && active.phase !== 'break' ? <Text style={styles.paused}>Clock paused</Text> : null}
         <Text style={styles.score}>{active.teamGoals} – {active.opponentGoals}</Text>
-        <Text style={styles.meta}>{active.status === 'completed' ? 'Full time' : `${active.periodLabel} · ${active.status.replace('_', ' ')}`}</Text>
         {canEdit && active.status === 'scheduled' ? (
-          <Pressable style={state => pressStyle(styles.go, state)} onPress={startMatch} accessibilityRole="button" accessibilityLabel="Start match">
-            <Text style={styles.goLabel}>Start</Text>
+          <Pressable style={state => pressStyle(styles.go, state)} onPress={() => setPreviewLineup(true)} accessibilityRole="button" accessibilityLabel="Review starting lineup">
+            <Text style={styles.goLabel}>Review lineup</Text>
           </Pressable>
         ) : null}
         {canEdit && active.status === 'in_progress' ? (
           <View style={styles.row}>
-            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => pauseClock({ status: 'paused', periodLabel: active.periodLabel === '1st Half' ? '2nd Half' : active.periodLabel })} accessibilityRole="button" accessibilityLabel="Half time">
-              <Text style={styles.secondaryLabel}>Half time</Text>
+            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => pauseClock({ status: 'paused' })} accessibilityRole="button" accessibilityLabel="Pause clock">
+              <Text style={styles.secondaryLabel}>Pause</Text>
+            </Pressable>
+            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={endPeriod} accessibilityRole="button" accessibilityLabel={active.periodShape === 'quarters' && active.periodIndex !== 2 ? 'End quarter' : 'Half time'}>
+              <Text style={styles.secondaryLabel}>{active.periodShape === 'quarters' && active.periodIndex !== 2 && active.periodIndex !== 4 ? 'End quarter' : active.periodIndex >= (active.periodShape === 'quarters' ? 4 : 2) ? 'Full time' : 'Half time'}</Text>
             </Pressable>
             <Pressable style={state => pressStyle(styles.primary, state)} onPress={() => setGoalFor('pick')} accessibilityRole="button" accessibilityLabel="Record a goal">
               <Text style={styles.primaryLabel}>Goal</Text>
@@ -711,14 +792,16 @@ export const MatchDayScreen: React.FC = () => {
             <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => setCardFor('card_red')} accessibilityRole="button" accessibilityLabel="Record a red card">
               <Text style={styles.secondaryLabel}>Red</Text>
             </Pressable>
-            <Pressable style={state => pressStyle(styles.go, state)} onPress={finishMatch} accessibilityRole="button" accessibilityLabel="Full time">
-              <Text style={styles.goLabel}>Full time</Text>
-            </Pressable>
           </View>
         ) : null}
-        {canEdit && active.status === 'paused' ? (
-          <Pressable style={state => pressStyle(styles.go, state)} onPress={() => void updateActive(current => ({ ...current, status: 'in_progress', clockStartedAt: new Date().toISOString() }))} accessibilityRole="button" accessibilityLabel="Start second half">
-            <Text style={styles.goLabel}>Start {active.periodLabel}</Text>
+        {canEdit && active.status === 'paused' && active.phase !== 'break' ? (
+          <Pressable style={state => pressStyle(styles.go, state)} onPress={resumeClock} accessibilityRole="button" accessibilityLabel="Resume clock">
+            <Text style={styles.goLabel}>Resume</Text>
+          </Pressable>
+        ) : null}
+        {canEdit && active.phase === 'break' && htReady ? (
+          <Pressable style={state => pressStyle(styles.go, state)} onPress={startNextPeriod} accessibilityRole="button" accessibilityLabel={active.periodShape === 'halves' || active.periodIndex === 2 ? 'Start second half' : 'Start next quarter'}>
+            <Text style={styles.goLabel}>{active.periodShape === 'halves' || active.periodIndex === 2 ? 'Start second half' : 'Start next quarter'}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -762,7 +845,79 @@ export const MatchDayScreen: React.FC = () => {
         </View>
       ) : null}
 
-      {active.status === 'scheduled' && canEdit ? (
+      {previewLineup && active.status === 'scheduled' ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Here's your starting lineup</Text>
+          <Text style={styles.meta}>{active.formationName} · {active.halfMinutes} min {active.periodShape === 'quarters' ? 'quarters' : 'halves'}</Text>
+          <FormationPitch
+            slots={active.slots}
+            assignments={active.assignments}
+            selectedSlot={null}
+            nameOf={nameOf}
+            shirtOf={id => String(players.find(player => player.id === id)?.shirt_number ?? '')}
+            fitOf={(slot, playerId) => fitsSlot(players.find(player => player.id === playerId)?.position_tag, slot.role)}
+            onSelectSlot={() => undefined}
+            height={layout.phone ? 460 : 500}
+          />
+          <Text style={styles.meta}>Bench: {active.bench.length === 0 ? 'none' : active.bench.map(id => nameOf(id)).join(', ')}</Text>
+          <View style={styles.row}>
+            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => setPreviewLineup(false)} accessibilityRole="button" accessibilityLabel="Edit lineup">
+              <Text style={styles.secondaryLabel}>Edit</Text>
+            </Pressable>
+            <Pressable style={state => pressStyle(styles.go, state)} onPress={startMatch} accessibilityRole="button" accessibilityLabel="Kick off">
+              <Text style={styles.goLabel}>Kick off</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
+      {active.phase === 'break' && canEdit ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>{periodText === 'HT' ? 'Half time' : 'Break'}</Text>
+          <Text style={styles.meta}>Change the formation, lineup and rotation plan, then confirm the preview before the next period.</Text>
+          <View style={styles.row}>
+            {presetsFor(active.teamFormat).map(formation => (
+              <Pressable key={formation.name} style={state => pressStyle([styles.chip, active.formationName === formation.name && styles.chipOn], state)} onPress={() => { setHtReady(false); chooseFormation(formation.name, formation.slots); }} accessibilityRole="button" accessibilityLabel={`Preview formation ${formation.name}`}>
+                <Text style={[styles.chipLabel, active.formationName === formation.name && styles.chipLabelOn]}>{formation.name}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <FormationPitch
+            slots={active.slots}
+            assignments={active.assignments}
+            selectedSlot={selectedSlot}
+            nameOf={nameOf}
+            shirtOf={id => String(players.find(player => player.id === id)?.shirt_number ?? '')}
+            fitOf={(slot, playerId) => fitsSlot(players.find(player => player.id === playerId)?.position_tag, slot.role)}
+            onSelectSlot={slotId => setSelectedSlot(current => current === slotId ? null : slotId)}
+            height={layout.phone ? 460 : 500}
+          />
+          <Text style={styles.meta}>{selectedSlot ? 'Tap a player to place them.' : 'Tap a slot, then a player, to change the lineup.'}</Text>
+          {players.map(player => (
+            <Pressable key={player.id} style={state => pressStyle(styles.boardRow, state)} onPress={() => placeOnSlot(player.id)} accessibilityRole="button" accessibilityLabel={`Place ${player.full_name}`}>
+              <Text style={styles.playerName}>{player.shirt_number} {player.full_name}</Text>
+            </Pressable>
+          ))}
+          <Pressable style={state => pressStyle(styles.primary, state)} onPress={() => void updateActive(current => ({
+            ...current,
+            rotation: planRotation({
+              starters: current.onPitch,
+              bench: [...current.bench, ...current.starters].filter(id => !current.onPitch.includes(id)),
+              players: players.map(player => ({ id: player.id, position: current.slots.find(slot => current.assignments[slot.id] === player.id)?.role ?? player.position_tag })),
+              interval: current.subInterval,
+              matchSeconds: current.planMinutes * 60,
+              mintId: mintRowId,
+            }),
+          }))} accessibilityRole="button" accessibilityLabel="Regenerate rotation plan">
+            <Text style={styles.primaryLabel}>Update rotation plan</Text>
+          </Pressable>
+          <Pressable style={state => pressStyle(styles.go, state)} onPress={() => setHtReady(true)} accessibilityRole="button" accessibilityLabel="Confirm half time lineup">
+            <Text style={styles.goLabel}>Confirm preview</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {active.status === 'scheduled' && canEdit && !previewLineup ? (
         <View style={styles.card}>
           <Text style={styles.cardTitle}>1. Match format</Text>
           <Text style={styles.meta}>Pick the format, then the shape. The same format chips are used when the fixture is created.</Text>
@@ -776,7 +931,7 @@ export const MatchDayScreen: React.FC = () => {
         </View>
       ) : null}
 
-      {active.status === 'scheduled' && canEdit ? (
+      {active.status === 'scheduled' && canEdit && !previewLineup ? (
         <View style={styles.card}>
           <Text style={styles.cardTitle}>2. Formation</Text>
           <View style={styles.row}>
@@ -819,7 +974,7 @@ export const MatchDayScreen: React.FC = () => {
         </View>
       ) : null}
 
-      {active.status === 'scheduled' && canEdit ? (
+      {active.status === 'scheduled' && canEdit && !previewLineup ? (
         <View style={styles.card}>
           <Text style={styles.cardTitle}>3. Starting lineup</Text>
           <Text style={styles.meta}>{selectedSlot ? 'Now tap a player to place them in that slot.' : 'Tap a slot, then tap a player. Players left over are the bench.'}</Text>
@@ -829,10 +984,11 @@ export const MatchDayScreen: React.FC = () => {
                 slots={active.slots}
                 assignments={active.assignments}
                 selectedSlot={selectedSlot}
-                nameOf={nameOf}
-                fitOf={(slot, playerId) => fitsSlot(players.find(player => player.id === playerId)?.position_tag, slot.role)}
-                onSelectSlot={slotId => setSelectedSlot(current => current === slotId ? null : slotId)}
-                height={layout.phone ? 420 : 480}
+            nameOf={nameOf}
+            shirtOf={id => String(players.find(player => player.id === id)?.shirt_number ?? '')}
+            fitOf={(slot, playerId) => fitsSlot(players.find(player => player.id === playerId)?.position_tag, slot.role)}
+            onSelectSlot={slotId => setSelectedSlot(current => current === slotId ? null : slotId)}
+            height={layout.phone ? 460 : 500}
               />
             </View>
             <View style={layout.split ? styles.setupList : undefined}>
@@ -893,14 +1049,15 @@ export const MatchDayScreen: React.FC = () => {
             assignments={active.assignments}
             selectedSlot={null}
             nameOf={nameOf}
+            shirtOf={id => String(players.find(player => player.id === id)?.shirt_number ?? '')}
             fitOf={(slot, playerId) => fitsSlot(players.find(player => player.id === playerId)?.position_tag, slot.role)}
             onSelectSlot={() => undefined}
-            height={layout.phone ? 360 : 420}
+            height={layout.phone ? 460 : 500}
           />
         </View>
       ) : null}
 
-      {active.status === 'scheduled' && canEdit ? (
+      {active.status === 'scheduled' && canEdit && !previewLineup ? (
         <View style={styles.card}>
           <Text style={styles.cardTitle}>5. Rotation plan</Text>
           <Text style={styles.meta}>Set how often to rotate. The plan aims for equal minutes and you can change any swap.</Text>
@@ -912,9 +1069,14 @@ export const MatchDayScreen: React.FC = () => {
             ))}
           </View>
           <View style={styles.row}>
-            {[40, 50, 60].map(minutes => (
-              <Pressable key={minutes} style={state => pressStyle([styles.chip, active.planMinutes === minutes && styles.chipOn], state)} onPress={() => void updateActive(current => ({ ...current, planMinutes: minutes }))} accessibilityRole="button" accessibilityLabel={`${minutes} minute match`}>
-                <Text style={[styles.chipLabel, active.planMinutes === minutes && styles.chipLabelOn]}>{minutes} min</Text>
+            {[15, 20, 25, 30].map(minutes => (
+              <Pressable key={minutes} style={state => pressStyle([styles.chip, active.halfMinutes === minutes && styles.chipOn], state)} onPress={() => void updateActive(current => ({ ...current, halfMinutes: minutes, planMinutes: minutes * 2 }))} accessibilityRole="button" accessibilityLabel={`${minutes} minute half`}>
+                <Text style={[styles.chipLabel, active.halfMinutes === minutes && styles.chipLabelOn]}>{minutes} min half</Text>
+              </Pressable>
+            ))}
+            {(['halves', 'quarters'] as PeriodShape[]).map(shape => (
+              <Pressable key={shape} style={state => pressStyle([styles.chip, active.periodShape === shape && styles.chipOn], state)} onPress={() => void updateActive(current => ({ ...current, periodShape: shape }))} accessibilityRole="button" accessibilityLabel={shape === 'halves' ? 'Play halves' : 'Play quarters'}>
+                <Text style={[styles.chipLabel, active.periodShape === shape && styles.chipLabelOn]}>{shape === 'halves' ? 'Halves' : 'Quarters'}</Text>
               </Pressable>
             ))}
           </View>
@@ -963,8 +1125,8 @@ export const MatchDayScreen: React.FC = () => {
               ))}
             </View>
           ) : null}
-          <Pressable style={state => pressStyle(styles.go, state)} onPress={startMatch} accessibilityRole="button" accessibilityLabel="Kick off">
-            <Text style={styles.goLabel}>6. Kick off</Text>
+          <Pressable style={state => pressStyle(styles.go, state)} onPress={() => setPreviewLineup(true)} accessibilityRole="button" accessibilityLabel="Review starting lineup">
+            <Text style={styles.goLabel}>6. Review lineup</Text>
           </Pressable>
         </View>
       ) : null}
@@ -1136,6 +1298,11 @@ const fromServer = (value: unknown, teamId: string): LiveMatch | null => {
     planMinutes: 40,
     rotation: [],
     snoozeUntil: 0,
+    halfMinutes: 20,
+    periodShape: 'halves',
+    phase: raw.status === 'completed' ? 'full' : raw.status === 'scheduled' ? 'scheduled' : 'first',
+    periodIndex: 1,
+    periodStartElapsed: 0,
     formationName: typeof raw.formation === 'string' && raw.formation ? raw.formation : '2-3-1',
     slots: [],
     assignments: {},
@@ -1183,6 +1350,8 @@ const styles = {
   cardOn: { borderColor: ci.color.accent },
   cardTitle: { color: ci.color.text, fontSize: 16, fontWeight: '800' as const },
   clock: { color: ci.color.accent, fontSize: 42, fontWeight: '800' as const, fontVariant: ['tabular-nums' as const] },
+  period: { color: ci.color.text, fontSize: 22, fontWeight: '800' as const },
+  paused: { color: ci.color.accent, fontSize: 16, fontWeight: '800' as const },
   score: { color: ci.color.text, fontSize: 22, fontWeight: '800' as const },
   input: { minHeight: 46, borderRadius: ci.radius.control, borderWidth: 1, borderColor: ci.color.borderInput, backgroundColor: ci.color.raised, color: ci.color.text, paddingHorizontal: 12, fontSize: 15 },
   row: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, gap: 8 },

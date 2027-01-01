@@ -1,6 +1,7 @@
 import type { PeriodLabel } from '../../../core/sync/contracts';
 import type { MatchStatus } from '../../../core/sync/matchSync';
 import type { FormationSlot } from './formation';
+import type { MatchPhase, PeriodShape } from './clock';
 import type { PlannedSwap, SubInterval } from './rotation';
 
 export type HomeAway = 'home' | 'away';
@@ -63,6 +64,11 @@ export interface LiveMatch {
   formationName: string;
   slots: FormationSlot[];
   assignments: Record<string, string>;
+  halfMinutes: number;
+  periodShape: PeriodShape;
+  phase: MatchPhase;
+  periodIndex: number;
+  periodStartElapsed: number;
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -133,6 +139,11 @@ export const withMatchDefaults = (match: LiveMatch): LiveMatch => ({
   formationName: typeof match.formationName === 'string' && match.formationName ? match.formationName : '2-3-1',
   slots: Array.isArray(match.slots) ? match.slots : [],
   assignments: match.assignments && typeof match.assignments === 'object' ? match.assignments : {},
+  halfMinutes: typeof match.halfMinutes === 'number' && match.halfMinutes > 0 ? match.halfMinutes : 20,
+  periodShape: match.periodShape === 'quarters' ? 'quarters' : 'halves',
+  phase: match.phase ?? (match.status === 'completed' ? 'full' : match.status === 'scheduled' ? 'scheduled' : 'first'),
+  periodIndex: typeof match.periodIndex === 'number' && match.periodIndex > 0 ? match.periodIndex : 1,
+  periodStartElapsed: typeof match.periodStartElapsed === 'number' ? match.periodStartElapsed : 0,
 });
 
 export const emptyLiveMatch = (input: {
@@ -168,4 +179,9 @@ export const emptyLiveMatch = (input: {
   formationName: '2-3-1',
   slots: [],
   assignments: {},
+  halfMinutes: 20,
+  periodShape: 'halves',
+  phase: 'scheduled',
+  periodIndex: 1,
+  periodStartElapsed: 0,
 });
