@@ -25,6 +25,7 @@ import {
   type TeamFormat,
 } from '../match/matchDay';
 import { FormationPitch } from '../match/FormationPitch';
+import { DEFAULT_KIT, KIT_STORE_KEY, readKit, type KitColors } from '../match/kit';
 import {
   assignedPlayers,
   benchFromSquad,
@@ -145,6 +146,11 @@ export const MatchDayScreen: React.FC = () => {
   const [savedTemplate, setSavedTemplate] = useState<LineupTemplate | null>(null);
   const [previewLineup, setPreviewLineup] = useState(false);
   const [htReady, setHtReady] = useState(false);
+  const [kit, setKit] = useState<KitColors>(DEFAULT_KIT);
+  const [dragPlayer, setDragPlayer] = useState<string | null>(null);
+  useEffect(() => {
+    void AsyncStorage.getItem(KIT_STORE_KEY).then(raw => setKit(readKit(raw)));
+  }, []);
 
   const matchesRef = useRef<LiveMatch[]>([]);
   matchesRef.current = matches;
@@ -327,6 +333,32 @@ export const MatchDayScreen: React.FC = () => {
       halfMinutes: defaultHalfMinutes(format),
       planMinutes: defaultHalfMinutes(format) * 2,
     }, remapToFormation(current.starters, formation.slots, id => players.find(player => player.id === id)?.position_tag ?? null)));
+  };
+
+  const moveSlot = (slotId: string, x: number, y: number): void => {
+    void updateActive(current => ({
+      ...current,
+      formationName: current.formationName.startsWith('Custom') ? current.formationName : `Custom (based on ${current.formationName})`,
+      slots: current.slots.map(slot => slot.id === slotId ? { ...slot, x, y } : slot),
+    }));
+  };
+
+  const swapSlots = (fromId: string, toId: string): void => {
+    void updateActive(current => {
+      const fromPlayer = current.assignments[fromId];
+      const toPlayer = current.assignments[toId];
+      const assignments = { ...current.assignments };
+      if (toPlayer) assignments[fromId] = toPlayer; else delete assignments[fromId];
+      if (fromPlayer) assignments[toId] = fromPlayer; else delete assignments[toId];
+      return applyAssignments(current, assignments);
+    });
+  };
+
+  const resetFormation = (): void => {
+    if (!active) return;
+    const base = active.formationName.match(/based on (.+)\)$/)?.[1] ?? active.formationName;
+    const preset = presetsFor(active.teamFormat).find(item => item.name === base) ?? defaultFormation(active.teamFormat);
+    chooseFormation(preset.name, preset.slots);
   };
 
   const chooseFormation = (name: string, slots: FormationSlot[]): void => {
@@ -857,6 +889,9 @@ export const MatchDayScreen: React.FC = () => {
             shirtOf={id => String(players.find(player => player.id === id)?.shirt_number ?? '')}
             fitOf={(slot, playerId) => fitsSlot(players.find(player => player.id === playerId)?.position_tag, slot.role)}
             onSelectSlot={() => undefined}
+            kit={kit}
+            badgeOf={id => active.captainId === id ? 'C' : players.find(player => player.id === id)?.available === false ? '!' : null}
+            detailOf={(_id, slot) => slot.label}
             height={layout.phone ? 460 : 500}
           />
           <Text style={styles.meta}>Bench: {active.bench.length === 0 ? 'none' : active.bench.map(id => nameOf(id)).join(', ')}</Text>
@@ -890,9 +925,15 @@ export const MatchDayScreen: React.FC = () => {
             shirtOf={id => String(players.find(player => player.id === id)?.shirt_number ?? '')}
             fitOf={(slot, playerId) => fitsSlot(players.find(player => player.id === playerId)?.position_tag, slot.role)}
             onSelectSlot={slotId => setSelectedSlot(current => current === slotId ? null : slotId)}
+            onMoveSlot={moveSlot}
+            onSwapSlots={swapSlots}
+            kit={kit}
+            editable={canEdit}
+            badgeOf={id => active.captainId === id ? 'C' : players.find(player => player.id === id)?.available === false ? '!' : null}
+            detailOf={(_id, slot) => slot.label}
             height={layout.phone ? 460 : 500}
           />
-          <Text style={styles.meta}>{selectedSlot ? 'Tap a player to place them.' : 'Tap a slot, then a player, to change the lineup.'}</Text>
+          <Text style={styles.meta}>{selectedSlot ? 'Tap a player to place them.' : 'Tap a slot, then a player, to change the lineup. Hold and drag a shirt to move it.'}</Text>
           {players.map(player => (
             <Pressable key={player.id} style={state => pressStyle(styles.boardRow, state)} onPress={() => placeOnSlot(player.id)} accessibilityRole="button" accessibilityLabel={`Place ${player.full_name}`}>
               <Text style={styles.playerName}>{player.shirt_number} {player.full_name}</Text>
@@ -961,6 +1002,11 @@ export const MatchDayScreen: React.FC = () => {
               </View>
             ))}
           </View>
+          {active.formationName.startsWith('Custom') ? (
+            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={resetFormation} accessibilityRole="button" accessibilityLabel="Reset to preset">
+              <Text style={styles.secondaryLabel}>Reset to preset</Text>
+            </Pressable>
+          ) : null}
           <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => {
             const built = customFormation(active.teamFormat, customRows.defenders, customRows.midfielders, customRows.forwards);
             if (!built) setError(`Custom rows must add up to ${active.teamFormat - 1}.`);
@@ -987,11 +1033,29 @@ export const MatchDayScreen: React.FC = () => {
             nameOf={nameOf}
             shirtOf={id => String(players.find(player => player.id === id)?.shirt_number ?? '')}
             fitOf={(slot, playerId) => fitsSlot(players.find(player => player.id === playerId)?.position_tag, slot.role)}
-            onSelectSlot={slotId => setSelectedSlot(current => current === slotId ? null : slotId)}
+            onSelectSlot={slotId => {
+              if (dragPlayer) {
+                void updateActive(current => applyAssignments(current, placePlayer(current.assignments, slotId, dragPlayer)));
+                setDragPlayer(null);
+                return;
+              }
+              setSelectedSlot(current => current === slotId ? null : slotId);
+            }}
+            onMoveSlot={moveSlot}
+            onSwapSlots={swapSlots}
+            kit={kit}
+            editable={canEdit}
+            badgeOf={id => active.captainId === id ? 'C' : players.find(player => player.id === id)?.available === false ? '!' : null}
+            detailOf={(_id, slot) => slot.label}
             height={layout.phone ? 460 : 500}
               />
             </View>
             <View style={layout.split ? styles.setupList : undefined}>
+              {selectedSlot && active.assignments[selectedSlot] ? (
+                <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => void updateActive(current => ({ ...current, captainId: current.assignments[selectedSlot] ?? null }))} accessibilityRole="button" accessibilityLabel="Make captain">
+                  <Text style={styles.secondaryLabel}>Make captain</Text>
+                </Pressable>
+              ) : null}
               {selectedSlot && active.assignments[selectedSlot] ? (
                 <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => {
                   void updateActive(current => applyAssignments(current, clearSlot(current.assignments, selectedSlot)));
@@ -1007,9 +1071,16 @@ export const MatchDayScreen: React.FC = () => {
                   ? fitsSlot(player.position_tag, selected.role) ? `Fits ${selected.label}` : `${player.position_tag ?? 'No position'} · slot wants ${selected.role}`
                   : slot ? `Starting · ${slot.label}` : 'Bench';
                 return (
-                  <Pressable key={player.id} style={state => pressStyle([styles.boardRow, selected && fitsSlot(player.position_tag, selected.role) && styles.boardOn], state)} onPress={() => placeOnSlot(player.id)} accessibilityRole="button" accessibilityLabel={`${player.full_name}, ${hint}`}>
+                  <Pressable
+                    key={player.id}
+                    style={state => pressStyle([styles.boardRow, selected && fitsSlot(player.position_tag, selected.role) && styles.boardOn], state)}
+                    onPress={() => placeOnSlot(player.id)}
+                    onLongPress={() => setDragPlayer(player.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${player.full_name}, ${hint}`}
+                  >
                     <Text style={styles.playerName}>{player.shirt_number} {player.full_name}</Text>
-                    <Text style={styles.meta}>{hint}</Text>
+                    <Text style={styles.meta}>{dragPlayer === player.id ? 'Drop on a shirt to place or swap' : hint}</Text>
                   </Pressable>
                 );
               })}
@@ -1052,6 +1123,12 @@ export const MatchDayScreen: React.FC = () => {
             shirtOf={id => String(players.find(player => player.id === id)?.shirt_number ?? '')}
             fitOf={(slot, playerId) => fitsSlot(players.find(player => player.id === playerId)?.position_tag, slot.role)}
             onSelectSlot={() => undefined}
+            onMoveSlot={moveSlot}
+            onSwapSlots={swapSlots}
+            kit={kit}
+            editable={canEdit}
+            badgeOf={id => active.captainId === id ? 'C' : due.some(swap => swap.outId === id || swap.inId === id) ? 'S' : players.find(player => player.id === id)?.available === false ? '!' : null}
+            detailOf={id => formatPlayed(played[id] ?? 0)}
             height={layout.phone ? 460 : 500}
           />
         </View>
@@ -1303,6 +1380,7 @@ const fromServer = (value: unknown, teamId: string): LiveMatch | null => {
     phase: raw.status === 'completed' ? 'full' : raw.status === 'scheduled' ? 'scheduled' : 'first',
     periodIndex: 1,
     periodStartElapsed: 0,
+    captainId: null,
     formationName: typeof raw.formation === 'string' && raw.formation ? raw.formation : '2-3-1',
     slots: [],
     assignments: {},

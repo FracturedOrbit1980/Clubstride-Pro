@@ -69,6 +69,7 @@ export interface LiveMatch {
   phase: MatchPhase;
   periodIndex: number;
   periodStartElapsed: number;
+  captainId: string | null;
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -144,6 +145,7 @@ export const withMatchDefaults = (match: LiveMatch): LiveMatch => ({
   phase: match.phase ?? (match.status === 'completed' ? 'full' : match.status === 'scheduled' ? 'scheduled' : 'first'),
   periodIndex: typeof match.periodIndex === 'number' && match.periodIndex > 0 ? match.periodIndex : 1,
   periodStartElapsed: typeof match.periodStartElapsed === 'number' ? match.periodStartElapsed : 0,
+  captainId: typeof match.captainId === 'string' ? match.captainId : null,
 });
 
 export const emptyLiveMatch = (input: {
@@ -184,4 +186,5 @@ export const emptyLiveMatch = (input: {
   phase: 'scheduled',
   periodIndex: 1,
   periodStartElapsed: 0,
+  captainId: null,
 });

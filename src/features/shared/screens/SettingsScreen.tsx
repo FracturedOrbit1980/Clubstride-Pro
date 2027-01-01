@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useAuth } from '../../../core/context/AuthContext';
 import { useSyncQueue } from '../../../core/sync';
@@ -11,6 +11,8 @@ import { ci } from '../ci';
 import type { AppMode } from '../appMode';
 import { useClubRoster } from '../ClubRosterProvider';
 import { JoinInviteCard } from '../components/JoinInviteCard';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { DEFAULT_KIT, KIT_STORE_KEY, readKit, type KitColors } from '../../coach/match/kit';
 
 type Phase = 'idle' | 'confirming' | 'deleting' | 'failed';
 
@@ -52,6 +54,14 @@ export const SettingsScreen: React.FC<{
   const [modeError, setModeError] = useState<string | null>(null);
   const [reportCode, setReportCode] = useState('');
   const [reportError, setReportError] = useState<string | null>(null);
+  const [kit, setKit] = useState<KitColors>(DEFAULT_KIT);
+  useEffect(() => {
+    void AsyncStorage.getItem(KIT_STORE_KEY).then(raw => setKit(readKit(raw)));
+  }, []);
+  const saveKit = (next: KitColors) => {
+    setKit(next);
+    void AsyncStorage.setItem(KIT_STORE_KEY, JSON.stringify(next));
+  };
 
   const openReport = (): void => {
     const code = normaliseShareCode(reportCode);
@@ -202,6 +212,23 @@ export const SettingsScreen: React.FC<{
                 ? `No club changes are waiting in this ${Platform.OS === 'web' ? 'device' : 'phone'}’s sync queue. Lite and Pro use the same selected club team.`
                 : `${unsent} club change(s) are still only on this ${Platform.OS === 'web' ? 'device' : 'phone'}. Deleting the account discards them.`}
         </Text>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.label}>Kit colours</Text>
+        <Text style={styles.meta}>Shirts on the match pitch use these colours. The goalkeeper shirt is separate.</Text>
+        {([
+          ['primary', 'Shirt', ['#0A1630', '#13224A', '#1B2E5E']],
+          ['secondary', 'Trim', ['#22D3EE', '#C8F230', '#FFFFFF']],
+          ['goalkeeper', 'Goalkeeper', ['#C8F230', '#3BE38A', '#FBBF24']],
+        ] as const).map(([key, label, colours]) => (
+          <View key={key} style={styles.modeRow}>
+            <Text style={styles.meta}>{label}</Text>
+            {colours.map(colour => (
+              <Pressable key={colour} onPress={() => saveKit({ ...kit, [key]: colour })} accessibilityRole="button" accessibilityLabel={`${label} ${colour}`} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: colour, borderWidth: kit[key] === colour ? 3 : 1, borderColor: kit[key] === colour ? ci.color.accent : ci.color.border }} />
+            ))}
+          </View>
+        ))}
       </View>
 
       <View style={styles.card}>
