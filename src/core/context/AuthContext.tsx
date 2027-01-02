@@ -56,7 +56,10 @@ interface AuthContextValue {
   signIn: (email: string, password: string) => Promise<string | null>;
   signUp: (input: SignUpInput) => Promise<SignUpOutcome>;
   requestPasswordReset: (email: string) => Promise<string | null>;
+  resendConfirmation: (email: string) => Promise<string | null>;
   updatePassword: (password: string) => Promise<string | null>;
+  signOutOthers: () => Promise<string | null>;
+  signOutEverywhere: () => Promise<void>;
   signInWithGoogle: () => Promise<string | null>;
   /** True only when the club's backend has the Google provider switched on and answering. */
   googleAvailable: boolean;
@@ -471,9 +474,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         return error.message;
       },
+      resendConfirmation: async email => {
+        const { error } = await supabase.auth.resend({
+          type: 'signup',
+          email,
+          options: { emailRedirectTo: redirectUrl('callback') },
+        });
+        return error?.message ?? null;
+      },
       updatePassword: async password => {
         const { error } = await supabase.auth.updateUser({ password });
+        if (error) return error.message;
+        const signedOut = await supabase.auth.signOut({ scope: 'others' });
+        return signedOut.error?.message ?? null;
+      },
+      signOutOthers: async () => {
+        const { error } = await supabase.auth.signOut({ scope: 'others' });
         return error?.message ?? null;
+      },
+      signOutEverywhere: async () => {
+        await supabase.auth.signOut({ scope: 'global' });
       },
       signInWithGoogle: async () => {
         if ((await googleEnabled()) === false) return GOOGLE_DISABLED_MESSAGE;

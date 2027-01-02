@@ -46,7 +46,8 @@ export const SettingsScreen: React.FC<{
   onOpenSharedProfile?: ((code: string) => void) | undefined;
   onOpenHandover?: (() => void) | undefined;
 }> = ({ mode, onModeChange, onOpenLite, onSignIn, onOpenSharedProfile, onOpenHandover }) => {
-  const { user, tier, memberships, signOut, preview } = useAuth();
+  const { user, tier, memberships, signOut, signOutEverywhere, preview } = useAuth();
+  const [everywhereNote, setEverywhereNote] = useState<string | null>(null);
   const { membership, local, warning } = useClubRoster();
   const { pending, blocked, queue } = useSyncQueue();
   const [phase, setPhase] = useState<Phase>('idle');
@@ -260,6 +261,18 @@ export const SettingsScreen: React.FC<{
           <Pressable style={styles.secondary} onPress={() => void signOut()} disabled={phase === 'deleting'} accessibilityRole="button" accessibilityLabel="Sign out">
             <Text style={styles.secondaryLabel}>Sign out</Text>
           </Pressable>
+          <Pressable
+            style={styles.secondary}
+            onPress={() => {
+              void signOutEverywhere().then(() => setEverywhereNote('You are signed out on every device.'));
+            }}
+            disabled={phase === 'deleting'}
+            accessibilityRole="button"
+            accessibilityLabel="Sign out everywhere"
+          >
+            <Text style={styles.secondaryLabel}>Sign out everywhere</Text>
+          </Pressable>
+          {everywhereNote ? <Text style={styles.meta}>{everywhereNote}</Text> : null}
 
           <Pressable style={styles.destructive} onPress={() => setPhase('confirming')} disabled={phase === 'deleting'} accessibilityRole="button" accessibilityLabel="Delete account">
             <Text style={styles.destructiveLabel}>Delete account</Text>

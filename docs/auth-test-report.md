@@ -21,6 +21,22 @@ All migrations were applied, including invites, the player role, player cards an
 
 64 of 65 recorded checks passed. The failed check is the local rate limit.
 
+## Enhancements built after the first report
+
+Robert approved ranks 2 to 5. The work below was retested on the same local stack on 2 January 2027. The hosted project was not touched.
+
+| Flow | Result | What was checked |
+| --- | --- | --- |
+| Club isolation | Pass | A second club could not read or write the first club's fees, teams, members, ledger, or medical notes. The first club's manager could read their own fees. |
+| Resend confirmation | Pass | Check your inbox has Resend email, on a 390px phone and on desktop. An unconfirmed sign-in shows Didn't get it? |
+| Sign out other devices | Pass | After a password reset, the older refresh token and access token were rejected. The reset screen says the other devices were signed out. Settings has Sign out everywhere. |
+| Parent consent | Pass | An under-13 player invite stayed waiting. The child could not read the squad row. Parent consent recorded the parent, time, version, and child, and turned the login on. Withdrawal turned it off. The parent phone screen shows the approval card. |
+| Password length | Pass | The local auth minimum is now 8 characters, matching the app. A 7-character password is refused. |
+
+The original suite was run again: 65 of 66 checks passed. The only failure is still the local rate limit. The new checks passed, 28 of 28.
+
+A missing date of birth is treated as under 13, so the login waits for a parent. The parent enters the date of birth on the approval card.
+
 ## Bugs found and fixed
 
 1. A fresh database stopped on `20261025120000_team_settings.sql` because later policies call `private.is_team_member` before the private schema existed. That migration now creates the private helpers when they are missing.
@@ -49,14 +65,14 @@ All migrations were applied, including invites, the player role, player cards an
 
 Do not apply this from the paused project until Robert asks. When it is restored:
 
-- Apply every file in `supabase/migrations`, in filename order, including `20270102103000_auth_rls_fixes.sql`.
+- Apply every file in `supabase/migrations`, in filename order, including `20270102103000_auth_rls_fixes.sql` and `20270102120000_club_isolation_and_player_consent.sql`.
 - Set the Site URL to the live app URL.
 - Add redirect URLs for the web app, including `?auth=callback` and `?auth=recovery`, and the native scheme `clubstride://auth-callback` and `clubstride://reset-password`.
 - Turn on email confirmations.
 - Set the SMTP sender to a Clubstride address, with SPF and DKIM on that domain. The built-in mailer is not enough for a club.
 - Replace the confirmation, reset, and invite email templates with Clubstride wording and the navy and cyan branding. The local templates were the Supabase defaults.
 - Set auth rate limits for sign-in, sign-up, and email sends, and decide the lockout rule.
-- Keep the minimum password length at 8 in the app. The local project minimum was 6.
+- Keep the minimum password length at 8. The local stack now uses 8, matching the app.
 - Leave Google off until its client id, secret, and redirect URLs are configured.
 - Keep `player-photos` and `official-cards` private.
 
@@ -71,3 +87,6 @@ Do not apply this from the paused project until Robert asks. When it is restored
 - Choose a new password, phone: `docs/auth-test-screens/auth_reset_phone.png`
 - Sign in, desktop: `docs/auth-test-screens/auth_signin_desktop.png`
 - Signed in, desktop: `docs/auth-test-screens/auth_signed_in_desktop.png`
+- Resend email, phone: `docs/auth-test-screens/auth_resend_phone.png`
+- Parent approval, phone: `docs/auth-test-screens/auth_consent_scrolled_phone.png`
+- Settings, phone: `docs/auth-test-screens/auth_settings_phone.png`

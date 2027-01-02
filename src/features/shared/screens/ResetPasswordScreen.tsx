@@ -68,7 +68,7 @@ export const ResetPasswordScreen: React.FC<{ tier?: AppMode | undefined }> = ({ 
       <AuthScreen tier={tier}>
         <Text style={authStyles.cardTitle}>Password updated</Text>
         <Text style={authStyles.success}>Your new password is saved and you are signed in.</Text>
-        <Text style={authStyles.muted}>Use it the next time you sign in on another device.</Text>
+        <Text style={authStyles.muted}>You've been signed out on your other devices.</Text>
         <PrimaryButton label="Continue" onPress={clearRecovery} />
       </AuthScreen>
     );

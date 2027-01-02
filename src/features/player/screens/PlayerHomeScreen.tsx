@@ -28,6 +28,14 @@ export const PlayerHomeScreen: React.FC = () => {
   const [days, setDays] = useState('No training days set');
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
+  const [loginState, setLoginState] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (preview || !user) return;
+    void supabase.rpc('player_login_state').then(result => {
+      if (typeof result.data === 'string') setLoginState(result.data);
+    });
+  }, [preview, user]);
 
   useEffect(() => {
     let alive = true;
@@ -87,7 +95,19 @@ export const PlayerHomeScreen: React.FC = () => {
       <Text style={styles.title}>My card</Text>
       <Text style={styles.meta}>{membership?.teamName ?? 'Your squad'} · read-only, except your photo</Text>
       {loading || rosterLoading ? <ActivityIndicator color={ci.color.primary} /> : null}
-      {!loading && !rosterLoading && !player ? (
+      {loginState === 'waiting' ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Waiting for your parent to approve</Text>
+          <Text style={styles.meta}>Your parent needs to approve this login before the card opens. Ask them to open Clubstride and approve it.</Text>
+        </View>
+      ) : null}
+      {loginState === 'disabled' ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>This player login is off</Text>
+          <Text style={styles.meta}>A parent withdrew approval. Ask them if the login should be opened again, or if the account should be deleted.</Text>
+        </View>
+      ) : null}
+      {!loading && !rosterLoading && !player && loginState !== 'waiting' && loginState !== 'disabled' ? (
         <View style={styles.card}>
           <Text style={styles.cardTitle}>No player record is linked yet</Text>
           <Text style={styles.meta}>Ask your manager or parent for a player invite. The code is tied to one squad record.</Text>
