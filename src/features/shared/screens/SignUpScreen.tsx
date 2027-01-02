@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useAuth } from '../../../core/context/AuthContext';
-import { AuthField, AuthScreen, LinkButton, PrimaryButton, authStyles } from '../components/AuthUi';
+import { AuthField, AuthScreen, LinkButton, PrimaryButton, SecondaryButton, authStyles } from '../components/AuthUi';
 import { PrivacyPolicyLink } from '../components/PrivacyPolicyLink';
 import { JoinInviteCard } from '../components/JoinInviteCard';
 import type { AppMode } from '../appMode';
@@ -16,7 +16,7 @@ interface SignUpScreenProps {
 const emailLooksValid = (email: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
 export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onBack, onPreview, tier }) => {
-  const { signUp, googleAvailable } = useAuth();
+  const { signUp, resendConfirmation, googleAvailable } = useAuth();
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
@@ -25,6 +25,9 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onBack, onPreview, t
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [resendIn, setResendIn] = useState(0);
+  const [resendNote, setResendNote] = useState<string | null>(null);
+  const [resendBusy, setResendBusy] = useState(false);
 
   const submit = async (): Promise<void> => {
     if (busy) return;
@@ -56,6 +59,26 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onBack, onPreview, t
     // swaps this screen for the app; there is nothing to confirm.
   };
 
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const timer = setTimeout(() => setResendIn(current => current - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendIn]);
+
+  const resend = async (): Promise<void> => {
+    if (!sentTo || resendIn > 0 || resendBusy) return;
+    setResendBusy(true);
+    setResendNote(null);
+    const failure = await resendConfirmation(sentTo);
+    setResendBusy(false);
+    if (failure) {
+      setResendNote(failure);
+      return;
+    }
+    setResendNote('We sent another confirmation email. Open the newest link.');
+    setResendIn(60);
+  };
+
   if (sentTo) {
     return (
       <AuthScreen tier={tier}>
@@ -64,6 +87,13 @@ export const SignUpScreen: React.FC<SignUpScreenProps> = ({ onBack, onPreview, t
           If this address is new, we sent a confirmation link to {sentTo}. Open it, then come back
           and sign in.
         </Text>
+        <SecondaryButton
+          label={resendIn > 0 ? `Resend email in ${resendIn}s` : 'Resend email'}
+          onPress={() => void resend()}
+          busy={resendBusy}
+          disabled={resendIn > 0}
+        />
+        {resendNote ? <Text style={authStyles.notice}>{resendNote}</Text> : null}
         <Text style={authStyles.notice}>
           No email after a few minutes? The address may already have an account - sign in or reset
           the password instead. Otherwise the club has not finished setting up confirmation emails,

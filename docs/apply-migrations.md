@@ -57,6 +57,24 @@ Do not apply `supabase/migrations/20270101180000_club_office.sql` until the club
 
 The expected checks are in `scripts/club-office-rls.sql`. Run them only on a local database after the migration is applied.
 
+## Club isolation and child player consent
+
+Apply `supabase/migrations/20270102120000_club_isolation_and_player_consent.sql` after the club office migration.
+
+It adds `clubs` and `club_squads`, backfills a club for each existing squad, and requires `club_id` on the club office tables. Row-level security then keeps one club from reading or writing another club's fees, teams, members, ledger, or medical notes.
+
+It also adds `players.date_of_birth`, parent consent records, and a waiting state for an under-13 player login. A missing date of birth is treated as needing consent. Consent stores the parent, the time, the version, and the child. Withdrawing consent turns the player login off.
+
+Confirm:
+
+```sql
+SELECT proname FROM pg_proc WHERE proname IN (
+  'give_player_consent', 'withdraw_player_consent', 'player_login_state'
+);
+SELECT column_name FROM information_schema.columns
+WHERE table_name = 'club_fee_items' AND column_name = 'club_id';
+```
+
 ## Hosted project
 
 When the club is ready, apply the same files with `supabase db push` or the SQL editor, as the `postgres` role. Do not paste a service-role key into the app.

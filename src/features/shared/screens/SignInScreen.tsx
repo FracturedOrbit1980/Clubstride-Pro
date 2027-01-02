@@ -24,11 +24,13 @@ interface SignInScreenProps {
 const emailLooksValid = (email: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
 export const SignInScreen: React.FC<SignInScreenProps> = ({ onCreateAccount, onForgotPassword, onBack, tier }) => {
-  const { signIn, signInWithGoogle, googleAvailable, linkError, clearLinkError, startDemo } = useAuth();
+  const { signIn, resendConfirmation, signInWithGoogle, googleAvailable, linkError, clearLinkError, startDemo } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState<'password' | 'google' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const [resendNote, setResendNote] = useState<string | null>(null);
 
   const submit = async (): Promise<void> => {
     if (busy) return;
@@ -46,6 +48,8 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({ onCreateAccount, onF
     clearLinkError();
     const failure = await signIn(cleanEmail, password);
     setError(failure);
+    setUnconfirmed(Boolean(failure && /not been confirmed/i.test(failure)));
+    setResendNote(null);
     setBusy(null);
   };
 
@@ -100,6 +104,17 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({ onCreateAccount, onF
       </Pressable>
 
       {shownError ? <Text style={authStyles.error}>{shownError}</Text> : null}
+      {unconfirmed ? (
+        <LinkButton
+          label="Didn't get it?"
+          onPress={() => {
+            void resendConfirmation(email.trim().toLowerCase()).then(failure => {
+              setResendNote(failure ?? 'We sent another confirmation email. Open the newest link.');
+            });
+          }}
+        />
+      ) : null}
+      {resendNote ? <Text style={authStyles.notice}>{resendNote}</Text> : null}
 
       <PrimaryButton
         label="Sign in"

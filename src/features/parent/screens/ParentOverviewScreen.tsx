@@ -27,6 +27,7 @@ import { useClubRoster } from '../../shared/ClubRosterProvider';
 import { ci } from '../../shared/ci';
 import { JoinInviteCard } from '../../shared/components/JoinInviteCard';
 import { FamilyFeesCard } from '../../admin/club/FamilyFeesCard';
+import { PlayerConsentCard } from '../PlayerConsentCard';
 import { PlayerCard } from '../../coach/player/PlayerCard';
 import { PlayerMediaPanel } from '../../coach/components/PlayerMediaPanel';
 import { seasonFromRows, type SeasonCardStats } from '../../coach/player/cardStats';
@@ -344,6 +345,7 @@ export const ParentOverviewScreen: React.FC<{
             <Text style={styles.outlineLabel}>Invite player login</Text>
           </Pressable>
           {inviteNotice ? <Text style={styles.meta}>{inviteNotice}</Text> : null}
+          <PlayerConsentCard playerId={active.id} playerName={active.full_name} />
 
           <View style={styles.card}>
             <View style={styles.childRow}>
