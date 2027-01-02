@@ -12,6 +12,54 @@
 -- no client-side table mapping teams to settings ids.
 -- ===============================================================================
 
+-- Fresh databases apply the baseline helpers as public.*. Later policies call private.*.
+-- Create the private schema and the same helpers before those policies run.
+CREATE SCHEMA IF NOT EXISTS private;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'private' AND p.proname = 'is_team_member'
+  ) THEN
+    CREATE FUNCTION private.is_team_member(p_team UUID, p_role public.team_member_role DEFAULT NULL)
+    RETURNS BOOLEAN
+    LANGUAGE sql
+    STABLE
+    SECURITY DEFINER
+    SET search_path = public, pg_temp
+    AS $fn$
+      SELECT EXISTS (
+        SELECT 1 FROM public.team_members m
+        WHERE m.team_id = p_team
+          AND m.user_id = auth.uid()
+          AND (p_role IS NULL OR m.member_role = p_role)
+      );
+    $fn$;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'private' AND p.proname = 'is_team_staff'
+  ) THEN
+    CREATE FUNCTION private.is_team_staff(p_team UUID)
+    RETURNS BOOLEAN
+    LANGUAGE sql
+    STABLE
+    SECURITY DEFINER
+    SET search_path = public, pg_temp
+    AS $fn$
+      SELECT private.is_team_member(p_team, 'manager') OR private.is_team_member(p_team, 'coach');
+    $fn$;
+  END IF;
+END $$;
+
+GRANT USAGE ON SCHEMA private TO authenticated;
+GRANT EXECUTE ON FUNCTION private.is_team_member(UUID, public.team_member_role) TO authenticated;
+GRANT EXECUTE ON FUNCTION private.is_team_staff(UUID) TO authenticated;
+
 CREATE TABLE IF NOT EXISTS public.team_settings (
   id            UUID PRIMARY KEY REFERENCES public.teams(id) ON DELETE CASCADE,
   -- ISO weekdays, Monday = 1 .. Sunday = 7. Empty means no training is scheduled.

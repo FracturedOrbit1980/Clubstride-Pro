@@ -190,7 +190,10 @@ export const ClubRosterProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const selectedClub = !signedOut && status === 'ready'
     ? memberships.find(m => choice === `club:${m.teamId}`) ?? (matching.length === 1 ? matching[0] : null)
       ?? (parentOnly || (!roster && !sourceWarning) ? memberships.find(m => m.role !== 'parent' && m.role !== 'player') ?? memberships[0] : null) ?? null : null;
-  const local = selectedClub ? null : roster && !roster.cloudTeamId && !roster.ownerId ? roster : null;
+  // A signed-in account with no squad must see Found your squad, not the phone's Lite roster.
+  const local = selectedClub || (user && memberships.length === 0)
+    ? null
+    : roster && !roster.cloudTeamId && !roster.ownerId ? roster : null;
   const membership = selectedClub ?? (local ? localMembership(local) : signedOut && !roster && !sourceWarning ? { ...DEMO_MEMBERSHIP, role: demoRole ?? 'coach' } : null);
   const currentScope = selectedClub && user ? `${user.id}:${selectedClub.teamId}:${selectedClub.role}` : '';
   scope.current = currentScope;

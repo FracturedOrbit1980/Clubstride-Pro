@@ -82,11 +82,11 @@ CREATE POLICY club_members_manager ON public.club_members
   FOR ALL TO authenticated
   USING (EXISTS (
     SELECT 1 FROM public.team_members seat
-    WHERE seat.user_id = auth.uid() AND seat.role = 'manager'
+    WHERE seat.user_id = auth.uid() AND seat.member_role = 'manager'
   ))
   WITH CHECK (EXISTS (
     SELECT 1 FROM public.team_members seat
-    WHERE seat.user_id = auth.uid() AND seat.role = 'manager'
+    WHERE seat.user_id = auth.uid() AND seat.member_role = 'manager'
   ));
 
 CREATE POLICY club_members_coach_read ON public.club_members
@@ -100,7 +100,7 @@ CREATE POLICY club_members_coach_read ON public.club_members
         AND coach.squad_player_id IS NULL
         AND EXISTS (
           SELECT 1 FROM public.team_members seat
-          WHERE seat.user_id = auth.uid() AND seat.role = 'coach'
+          WHERE seat.user_id = auth.uid() AND seat.member_role = 'coach'
         )
     )
   );
@@ -111,19 +111,19 @@ CREATE POLICY club_members_family_read ON public.club_members
     squad_player_id IS NOT NULL AND (
       EXISTS (
         SELECT 1 FROM public.player_guardians link
-        WHERE link.player_id = club_members.squad_player_id AND link.guardian_id = auth.uid()
+        WHERE link.player_id = club_members.squad_player_id AND link.user_id = auth.uid()
       )
       OR EXISTS (
         SELECT 1 FROM public.team_members seat
-        WHERE seat.user_id = auth.uid() AND seat.role = 'player'
+        WHERE seat.user_id = auth.uid() AND seat.member_role = 'player'
       )
     )
   );
 
 CREATE POLICY club_medical_manager ON public.club_member_medical
   FOR ALL TO authenticated
-  USING (EXISTS (SELECT 1 FROM public.team_members seat WHERE seat.user_id = auth.uid() AND seat.role = 'manager'))
-  WITH CHECK (EXISTS (SELECT 1 FROM public.team_members seat WHERE seat.user_id = auth.uid() AND seat.role = 'manager'));
+  USING (EXISTS (SELECT 1 FROM public.team_members seat WHERE seat.user_id = auth.uid() AND seat.member_role = 'manager'))
+  WITH CHECK (EXISTS (SELECT 1 FROM public.team_members seat WHERE seat.user_id = auth.uid() AND seat.member_role = 'manager'));
 
 CREATE POLICY club_medical_coach_read ON public.club_member_medical
   FOR SELECT TO authenticated
@@ -131,14 +131,14 @@ CREATE POLICY club_medical_coach_read ON public.club_member_medical
     SELECT 1
     FROM public.club_members member
     JOIN public.club_teams team ON team.id = member.team_id
-    JOIN public.team_members seat ON seat.user_id = auth.uid() AND seat.role = 'coach'
+    JOIN public.team_members seat ON seat.user_id = auth.uid() AND seat.member_role = 'coach'
     WHERE member.id = club_member_medical.member_id
   ));
 
 CREATE POLICY club_ledger_manager ON public.club_ledger
   FOR ALL TO authenticated
-  USING (EXISTS (SELECT 1 FROM public.team_members seat WHERE seat.user_id = auth.uid() AND seat.role = 'manager'))
-  WITH CHECK (EXISTS (SELECT 1 FROM public.team_members seat WHERE seat.user_id = auth.uid() AND seat.role = 'manager'));
+  USING (EXISTS (SELECT 1 FROM public.team_members seat WHERE seat.user_id = auth.uid() AND seat.member_role = 'manager'))
+  WITH CHECK (EXISTS (SELECT 1 FROM public.team_members seat WHERE seat.user_id = auth.uid() AND seat.member_role = 'manager'));
 
 CREATE POLICY club_ledger_family_read ON public.club_ledger
   FOR SELECT TO authenticated
@@ -148,20 +148,20 @@ CREATE POLICY club_ledger_family_read ON public.club_ledger
       AND member.squad_player_id IS NOT NULL
       AND EXISTS (
         SELECT 1 FROM public.player_guardians link
-        WHERE link.player_id = member.squad_player_id AND link.guardian_id = auth.uid()
+        WHERE link.player_id = member.squad_player_id AND link.user_id = auth.uid()
       )
   ));
 
 CREATE POLICY club_teams_staff_read ON public.club_teams
   FOR SELECT TO authenticated
-  USING (EXISTS (SELECT 1 FROM public.team_members seat WHERE seat.user_id = auth.uid() AND seat.role IN ('manager', 'coach')));
+  USING (EXISTS (SELECT 1 FROM public.team_members seat WHERE seat.user_id = auth.uid() AND seat.member_role IN ('manager', 'coach')));
 
 CREATE POLICY club_teams_manager_write ON public.club_teams
   FOR ALL TO authenticated
-  USING (EXISTS (SELECT 1 FROM public.team_members seat WHERE seat.user_id = auth.uid() AND seat.role = 'manager'))
-  WITH CHECK (EXISTS (SELECT 1 FROM public.team_members seat WHERE seat.user_id = auth.uid() AND seat.role = 'manager'));
+  USING (EXISTS (SELECT 1 FROM public.team_members seat WHERE seat.user_id = auth.uid() AND seat.member_role = 'manager'))
+  WITH CHECK (EXISTS (SELECT 1 FROM public.team_members seat WHERE seat.user_id = auth.uid() AND seat.member_role = 'manager'));
 
 CREATE POLICY club_fees_manager ON public.club_fee_items
   FOR ALL TO authenticated
-  USING (EXISTS (SELECT 1 FROM public.team_members seat WHERE seat.user_id = auth.uid() AND seat.role = 'manager'))
-  WITH CHECK (EXISTS (SELECT 1 FROM public.team_members seat WHERE seat.user_id = auth.uid() AND seat.role = 'manager'));
+  USING (EXISTS (SELECT 1 FROM public.team_members seat WHERE seat.user_id = auth.uid() AND seat.member_role = 'manager'))
+  WITH CHECK (EXISTS (SELECT 1 FROM public.team_members seat WHERE seat.user_id = auth.uid() AND seat.member_role = 'manager'));
