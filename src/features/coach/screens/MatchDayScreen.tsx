@@ -25,6 +25,7 @@ import {
   type TeamFormat,
 } from '../match/matchDay';
 import { FormationPitch } from '../match/FormationPitch';
+import { PitchShell } from '../match/PitchShell';
 import { swapPitchPlayers } from '../match/subs';
 import { DEFAULT_KIT, KIT_STORE_KEY, readKit, type KitColors } from '../match/kit';
 import {
@@ -151,9 +152,43 @@ export const MatchDayScreen: React.FC = () => {
   const [dragPlayer, setDragPlayer] = useState<string | null>(null);
   const [undoNote, setUndoNote] = useState<string | null>(null);
   const [smartOpen, setSmartOpen] = useState(false);
+  const [pitchEdit, setPitchEdit] = useState(false);
+  const [pitchCollapsed, setPitchCollapsed] = useState<Record<string, boolean>>({});
+  const scrollY = useRef(0);
+  const collapsedRef = useRef<Record<string, boolean>>({});
+  collapsedRef.current = pitchCollapsed;
   useEffect(() => {
     void AsyncStorage.getItem(KIT_STORE_KEY).then(raw => setKit(readKit(raw)));
+    void AsyncStorage.getItem('cs.pitch.collapsed.v1').then(raw => {
+      if (!raw) return;
+      try { setPitchCollapsed(JSON.parse(raw) as Record<string, boolean>); } catch { /* keep the pitch open */ }
+    });
   }, []);
+  useEffect(() => {
+    if (!pitchEdit || Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const onDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest?.('[aria-label="Formation pitch"]')) return;
+      if (target?.closest?.('[aria-label="Done moving players"]')) return;
+      if (target?.closest?.('[aria-label="Move players"]')) return;
+      if (target?.closest?.('[aria-label="Minimise pitch"]')) return;
+      const pitch = document.querySelector('[aria-label="Formation pitch"]');
+      if (pitch) {
+        const box = pitch.getBoundingClientRect();
+        if (event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom) return;
+      }
+      setPitchEdit(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [pitchEdit]);
+  const setCollapsed = (key: string, value: boolean) => {
+    setPitchCollapsed(current => {
+      const next = { ...current, [key]: value };
+      void AsyncStorage.setItem('cs.pitch.collapsed.v1', JSON.stringify(next));
+      return next;
+    });
+  };
 
   const matchesRef = useRef<LiveMatch[]>([]);
   matchesRef.current = matches;
@@ -892,6 +927,7 @@ export const MatchDayScreen: React.FC = () => {
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Here's your starting lineup</Text>
           <Text style={styles.meta}>{active.formationName} · {active.halfMinutes} min {active.periodShape === 'quarters' ? 'quarters' : 'halves'}</Text>
+          <PitchShell title="Pitch" summary={`${active.formationName} · ${Object.keys(active.assignments).length} on the pitch`} editing={pitchEdit} collapsed={Boolean(pitchCollapsed.preview)} canEdit={false} onToggleEdit={() => setPitchEdit(current => !current)} onToggleCollapse={() => { setPitchEdit(false); setCollapsed('preview', !pitchCollapsed.preview); }}>
           <FormationPitch
             slots={active.slots}
             assignments={active.assignments}
@@ -901,10 +937,12 @@ export const MatchDayScreen: React.FC = () => {
             fitOf={(slot, playerId) => fitsSlot(players.find(player => player.id === playerId)?.position_tag, slot.role)}
             onSelectSlot={() => undefined}
             kit={kit}
+            editMode={pitchEdit}
             badgeOf={id => active.captainId === id ? 'C' : players.find(player => player.id === id)?.available === false ? '!' : null}
             detailOf={(_id, slot) => slot.label}
             height={layout.phone ? 460 : 500}
           />
+          </PitchShell>
           <Text style={styles.meta}>Bench: {active.bench.length === 0 ? 'none' : active.bench.map(id => nameOf(id)).join(', ')}</Text>
           <View style={styles.row}>
             <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => setPreviewLineup(false)} accessibilityRole="button" accessibilityLabel="Edit lineup">
@@ -928,6 +966,7 @@ export const MatchDayScreen: React.FC = () => {
               </Pressable>
             ))}
           </View>
+          <PitchShell title="Half-time pitch" summary={`${active.formationName} · ${formatClock(clock)} · ${active.teamGoals}–${active.opponentGoals}`} editing={pitchEdit} collapsed={Boolean(pitchCollapsed.break)} canEdit={canEdit} onToggleEdit={() => { setCollapsed('break', false); setPitchEdit(current => !current); }} onToggleCollapse={() => { setPitchEdit(false); setCollapsed('break', !pitchCollapsed.break); }}>
           <FormationPitch
             slots={active.slots}
             assignments={active.assignments}
@@ -935,16 +974,25 @@ export const MatchDayScreen: React.FC = () => {
             nameOf={nameOf}
             shirtOf={id => String(players.find(player => player.id === id)?.shirt_number ?? '')}
             fitOf={(slot, playerId) => fitsSlot(players.find(player => player.id === playerId)?.position_tag, slot.role)}
-            onSelectSlot={slotId => setSelectedSlot(current => current === slotId ? null : slotId)}
+            onSelectSlot={slotId => {
+              if (pitchEdit && selectedSlot && selectedSlot !== slotId) {
+                swapSlots(selectedSlot, slotId);
+                setSelectedSlot(slotId);
+                return;
+              }
+              setSelectedSlot(current => current === slotId ? null : slotId);
+            }}
             onMoveSlot={moveSlot}
             onSwapSlots={swapSlots}
             kit={kit}
+            editMode={pitchEdit}
             editable={canEdit}
             badgeOf={id => active.captainId === id ? 'C' : players.find(player => player.id === id)?.available === false ? '!' : null}
             detailOf={(_id, slot) => slot.label}
             height={layout.phone ? 460 : 500}
           />
-          <Text style={styles.meta}>{selectedSlot ? 'Tap a player to place them.' : 'Tap a slot, then a player, to change the lineup. Hold and drag a shirt to move it.'}</Text>
+          </PitchShell>
+          <Text style={styles.meta}>{pitchEdit ? 'Tap a shirt, then drag it or tap another shirt to swap.' : selectedSlot ? 'Tap a player to place them.' : 'Tap Move to rearrange shirts. Tap a slot, then a player, to change the lineup.'}</Text>
           {players.map(player => (
             <Pressable key={player.id} style={state => pressStyle(styles.boardRow, state)} onPress={() => placeOnSlot(player.id)} accessibilityRole="button" accessibilityLabel={`Place ${player.full_name}`}>
               <Text style={styles.playerName}>{player.shirt_number} {player.full_name}</Text>
@@ -1034,9 +1082,10 @@ export const MatchDayScreen: React.FC = () => {
       {active.status === 'scheduled' && canEdit && !previewLineup ? (
         <View style={styles.card}>
           <Text style={styles.cardTitle}>3. Starting lineup</Text>
-          <Text style={styles.meta}>{selectedSlot ? 'Now tap a player to place them in that slot.' : 'Tap a slot, then tap a player. Players left over are the bench.'}</Text>
+          <Text style={styles.meta}>{pitchEdit ? 'Tap a shirt, then drag it or tap another shirt to swap. Tap Done when you are finished.' : selectedSlot ? 'Now tap a player to place them in that slot.' : 'Tap Move to rearrange shirts. Tap a slot, then tap a player. Players left over are the bench.'}</Text>
           <View style={layout.split ? styles.setupSplit : undefined}>
             <View style={layout.split ? styles.setupPitch : undefined}>
+              <PitchShell title="Pitch" summary={`${active.formationName} · ${Object.keys(active.assignments).length} on the pitch`} editing={pitchEdit} collapsed={Boolean(pitchCollapsed.setup)} canEdit={canEdit} onToggleEdit={() => { setCollapsed('setup', false); setPitchEdit(current => !current); }} onToggleCollapse={() => { setPitchEdit(false); setCollapsed('setup', !pitchCollapsed.setup); }}>
               <FormationPitch
                 slots={active.slots}
                 assignments={active.assignments}
@@ -1050,16 +1099,23 @@ export const MatchDayScreen: React.FC = () => {
                 setDragPlayer(null);
                 return;
               }
+              if (pitchEdit && selectedSlot && selectedSlot !== slotId) {
+                swapSlots(selectedSlot, slotId);
+                setSelectedSlot(slotId);
+                return;
+              }
               setSelectedSlot(current => current === slotId ? null : slotId);
             }}
             onMoveSlot={moveSlot}
             onSwapSlots={swapSlots}
             kit={kit}
+            editMode={pitchEdit}
             editable={canEdit}
             badgeOf={id => active.captainId === id ? 'C' : players.find(player => player.id === id)?.available === false ? '!' : null}
             detailOf={(_id, slot) => slot.label}
             height={layout.phone ? 460 : 500}
               />
+              </PitchShell>
             </View>
             <View style={layout.split ? styles.setupList : undefined}>
               {selectedSlot && active.assignments[selectedSlot] ? (
@@ -1126,25 +1182,37 @@ export const MatchDayScreen: React.FC = () => {
               </Pressable>
             ))}
           </View>
+          <PitchShell title="Pitch" summary={`${active.formationName} · ${formatClock(clock)} · ${active.teamGoals}–${active.opponentGoals}`} editing={pitchEdit} collapsed={Boolean(pitchCollapsed.live)} canEdit={canEdit} onToggleEdit={() => { setCollapsed('live', false); setPitchEdit(current => !current); }} onToggleCollapse={() => { setPitchEdit(false); setCollapsed('live', !pitchCollapsed.live); }}>
           <FormationPitch
             slots={active.slots}
             assignments={active.assignments}
-            selectedSlot={active.slots.find(slot => active.assignments[slot.id] === picked)?.id ?? null}
+            selectedSlot={pitchEdit ? selectedSlot : active.slots.find(slot => active.assignments[slot.id] === picked)?.id ?? null}
             nameOf={nameOf}
             shirtOf={id => String(players.find(player => player.id === id)?.shirt_number ?? '')}
             fitOf={(slot, playerId) => fitsSlot(players.find(player => player.id === playerId)?.position_tag, slot.role)}
             onSelectSlot={slotId => {
+              if (pitchEdit) {
+                if (selectedSlot && selectedSlot !== slotId) {
+                  swapSlots(selectedSlot, slotId);
+                  setSelectedSlot(slotId);
+                  return;
+                }
+                setSelectedSlot(slotId);
+                return;
+              }
               const playerId = active.assignments[slotId];
               if (playerId) choosePlayer(playerId);
             }}
             onMoveSlot={moveSlot}
             onSwapSlots={swapSlots}
             kit={kit}
+            editMode={pitchEdit}
             editable={canEdit}
             badgeOf={id => active.captainId === id ? 'C' : due.some(swap => swap.outId === id || swap.inId === id) ? 'S' : players.find(player => player.id === id)?.available === false ? '!' : null}
             detailOf={id => formatPlayed(played[id] ?? 0)}
             height={layout.phone ? 460 : 500}
           />
+          </PitchShell>
         </View>
       ) : null}
 
@@ -1327,10 +1395,20 @@ export const MatchDayScreen: React.FC = () => {
       {layout.split ? (
         <View style={styles.split}>
           <ScrollView style={styles.splitList} contentContainerStyle={styles.screen}>{list}</ScrollView>
-          <ScrollView style={styles.splitDetail} contentContainerStyle={styles.screen}>{recorder}</ScrollView>
+          <ScrollView style={styles.splitDetail} contentContainerStyle={styles.screen} scrollEnabled={!pitchEdit}>{recorder}</ScrollView>
         </View>
       ) : (
-        <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={styles.screen}
+          keyboardShouldPersistTaps="handled"
+          scrollEnabled={!pitchEdit}
+          onScroll={event => {
+            const y = event.nativeEvent.contentOffset.y;
+            if (active && (active.status === 'in_progress' || active.status === 'paused') && y > scrollY.current + 24 && !collapsedRef.current.live) setCollapsed('live', true);
+            scrollY.current = y;
+          }}
+          scrollEventThrottle={64}
+        >
           {active ? recorder : list}
           {active ? (
             <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => setActiveId(null)} accessibilityRole="button" accessibilityLabel="Back to fixtures">
