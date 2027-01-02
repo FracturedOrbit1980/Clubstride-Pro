@@ -128,6 +128,7 @@ const clearWebAuthParams = (): void => {
 // silently stop matching.
 const isRecoveryUrl = (url: URL): boolean =>
   url.searchParams.get('auth') === 'recovery' ||
+  hashParams(url).get('type') === 'recovery' ||
   url.hostname.toLowerCase().includes('reset-password') ||
   url.pathname.toLowerCase().includes('reset-password');
 
