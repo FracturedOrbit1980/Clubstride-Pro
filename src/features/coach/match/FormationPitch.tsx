@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { PanResponder, Text, View } from 'react-native';
-import Svg, { Path, Polygon, Rect, Text as SvgText } from 'react-native-svg';
+import Svg, { Path, Polygon, Rect } from 'react-native-svg';
+import { KitShirt } from './KitShirt';
 import { ci } from '../../shared/ci';
 import type { FormationSlot } from './formation';
 import { DEFAULT_KIT, type KitColors } from './kit';
@@ -8,10 +9,9 @@ import { placeShirt } from './pitchMath';
 
 const shortName = (name: string): string => {
   const parts = name.trim().split(/\s+/);
-  return parts[parts.length - 1] ?? name;
+  const surname = parts[parts.length - 1] ?? name;
+  return surname.length > 9 ? `${surname.slice(0, 8)}…` : surname;
 };
-
-const SHIRT = 'M18 8 L28 4 L36 10 L44 4 L54 8 L50 20 L46 18 L46 46 L18 46 L18 18 L14 20 Z';
 
 export const FormationPitch: React.FC<{
   slots: readonly FormationSlot[];
@@ -133,8 +133,9 @@ export const FormationPitch: React.FC<{
         const playerId = assignments[slot.id];
         const shirt = playerId && shirtOf ? shirtOf(playerId) : '';
         const badge = playerId && badgeOf ? badgeOf(playerId) : null;
-        const fill = !playerId ? 'transparent' : slot.role === 'GK' ? kit.goalkeeper : kit.primary;
+        const fill = slot.role === 'GK' ? kit.goalkeeper : kit.primary;
         const ink = slot.role === 'GK' ? kit.primary : kit.secondary;
+        const numberInk = slot.role === 'GK' || kit.primary === '#FFFFFF' ? '#0A1630' : '#FFFFFF';
         const left = (slot.x / 100) * width - 28;
         const top = (slot.y / 100) * height - 28;
         return (
@@ -148,10 +149,7 @@ export const FormationPitch: React.FC<{
             accessibilityLabel={playerId ? `${slot.label}, ${nameOf(playerId)}` : `${slot.label}, empty`}
             style={[styles.shirt, { left, top, transform: [{ scale: lifted === slot.id ? 1.08 : 1 }], zIndex: lifted === slot.id ? 4 : 1, shadowOpacity: lifted === slot.id ? 0.45 : 0 }]}
           >
-            <Svg width="56" height="52" viewBox="0 0 64 52">
-              <Path d={SHIRT} fill={fill} stroke={playerId ? ink : 'rgba(255,255,255,0.7)'} strokeWidth={selectedSlot === slot.id ? 3 : 1.5} {...(playerId ? {} : { strokeDasharray: '3 2' })} />
-              {playerId ? <SvgText x="32" y="32" fill="#FFFFFF" fontSize="14" fontWeight="700" textAnchor="middle">{shirt}</SvgText> : <SvgText x="32" y="32" fill="#FFFFFF" fontSize="16" textAnchor="middle">+</SvgText>}
-            </Svg>
+            <KitShirt primary={fill} secondary={ink} number={shirt} numberColor={numberInk} empty={!playerId} size={selectedSlot === slot.id ? 52 : 48} />
             {badge ? <View style={[styles.badge, badge === 'C' ? styles.badgeC : styles.badgeWarn]}><Text style={styles.badgeText}>{badge}</Text></View> : null}
             <Text style={styles.name} numberOfLines={1}>{playerId ? shortName(nameOf(playerId)) : slot.label}</Text>
             <Text style={styles.detail} numberOfLines={1}>{playerId ? (detailOf ? detailOf(playerId, slot) : slot.label) : '+'}</Text>

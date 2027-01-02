@@ -25,6 +25,7 @@ import {
   type TeamFormat,
 } from '../match/matchDay';
 import { FormationPitch } from '../match/FormationPitch';
+import { swapPitchPlayers } from '../match/subs';
 import { DEFAULT_KIT, KIT_STORE_KEY, readKit, type KitColors } from '../match/kit';
 import {
   assignedPlayers,
@@ -148,6 +149,8 @@ export const MatchDayScreen: React.FC = () => {
   const [htReady, setHtReady] = useState(false);
   const [kit, setKit] = useState<KitColors>(DEFAULT_KIT);
   const [dragPlayer, setDragPlayer] = useState<string | null>(null);
+  const [undoNote, setUndoNote] = useState<string | null>(null);
+  const [smartOpen, setSmartOpen] = useState(false);
   useEffect(() => {
     void AsyncStorage.getItem(KIT_STORE_KEY).then(raw => setKit(readKit(raw)));
   }, []);
@@ -556,6 +559,7 @@ export const MatchDayScreen: React.FC = () => {
     let onPitch = [...active.onPitch];
     for (const swap of swaps) {
       if (!onPitch.includes(swap.outId) || onPitch.includes(swap.inId)) continue;
+      if (players.find(player => player.id === swap.inId)?.available === false) continue;
       const queued = preview
         ? []
         : queueEvent(queue, {
@@ -617,10 +621,11 @@ export const MatchDayScreen: React.FC = () => {
   };
 
   const choosePlayer = (playerId: string): void => {
-    if (!active || active.status !== 'in_progress' || !canEdit) return;
+    if (!active || (active.status !== 'in_progress' && active.status !== 'paused') || !canEdit) return;
     const onPitch = active.onPitch.includes(playerId);
     const waiting = !onPitch && (active.bench.includes(playerId) || active.starters.includes(playerId));
     if (!onPitch && !waiting) return;
+    if (!onPitch && players.find(player => player.id === playerId)?.available === false) return;
     if (!picked) {
       setPicked(playerId);
       return;
@@ -630,6 +635,12 @@ export const MatchDayScreen: React.FC = () => {
       return;
     }
     const pickedOn = active.onPitch.includes(picked);
+    if (pickedOn && onPitch) {
+      void updateActive(current => ({ ...current, assignments: swapPitchPlayers(current.assignments, picked, playerId) }));
+      setPicked(null);
+      setUndoNote('Positions swapped');
+      return;
+    }
     if (pickedOn === onPitch) {
       setPicked(playerId);
       return;
@@ -642,6 +653,7 @@ export const MatchDayScreen: React.FC = () => {
       return;
     }
     recordSubs([{ outId, inId }]);
+    setUndoNote(`${nameOf(inId)} on for ${nameOf(outId)}`);
   };
 
   const recordCard = (playerId: string, kind: 'card_yellow' | 'card_red'): void => {
@@ -703,9 +715,9 @@ export const MatchDayScreen: React.FC = () => {
   const suggestions = active && (active.status === 'in_progress' || active.status === 'paused')
     ? suggestSubs({
         onPitch: active.onPitch,
-        bench: [...active.bench, ...active.starters].filter(id => !active.onPitch.includes(id)),
+        bench: [...active.bench, ...active.starters].filter(id => !active.onPitch.includes(id) && players.find(player => player.id === id)?.available !== false),
         minutes: played,
-        players: players.map(player => {
+        players: players.filter(player => player.available !== false).map(player => {
           const slot = active.slots.find(item => active.assignments[item.id] === player.id);
           return { id: player.id, position: slot?.role ?? player.position_tag };
         }),
@@ -798,11 +810,13 @@ export const MatchDayScreen: React.FC = () => {
             <Text style={styles.goLabel}>Review lineup</Text>
           </Pressable>
         ) : null}
-        {canEdit && active.status === 'in_progress' ? (
+        {canEdit && (active.status === 'in_progress' || (active.status === 'paused' && active.phase !== 'break')) ? (
           <View style={styles.row}>
-            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => pauseClock({ status: 'paused' })} accessibilityRole="button" accessibilityLabel="Pause clock">
-              <Text style={styles.secondaryLabel}>Pause</Text>
-            </Pressable>
+            {active.status === 'in_progress' ? (
+              <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => pauseClock({ status: 'paused' })} accessibilityRole="button" accessibilityLabel="Pause clock">
+                <Text style={styles.secondaryLabel}>Pause</Text>
+              </Pressable>
+            ) : null}
             <Pressable style={state => pressStyle(styles.secondary, state)} onPress={endPeriod} accessibilityRole="button" accessibilityLabel={active.periodShape === 'quarters' && active.periodIndex !== 2 ? 'End quarter' : 'Half time'}>
               <Text style={styles.secondaryLabel}>{active.periodShape === 'quarters' && active.periodIndex !== 2 && active.periodIndex !== 4 ? 'End quarter' : active.periodIndex >= (active.periodShape === 'quarters' ? 4 : 2) ? 'Full time' : 'Half time'}</Text>
             </Pressable>
@@ -812,11 +826,8 @@ export const MatchDayScreen: React.FC = () => {
             <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => void updateActive(current => ({ ...current, opponentGoals: current.opponentGoals + 1 }))} accessibilityRole="button" accessibilityLabel="Opponent goal">
               <Text style={styles.secondaryLabel}>They scored</Text>
             </Pressable>
-            <Pressable style={state => pressStyle(queueMode ? styles.primary : styles.secondary, state)} onPress={() => { setQueueMode(current => !current); setPicked(null); }} accessibilityRole="button" accessibilityLabel={queueMode ? 'Stop queueing substitutions' : 'Queue several substitutions'}>
-              <Text style={queueMode ? styles.primaryLabel : styles.secondaryLabel}>{queueMode ? 'Queueing' : 'Queue subs'}</Text>
-            </Pressable>
-            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={undoLastSub} accessibilityRole="button" accessibilityLabel="Undo the last substitution">
-              <Text style={styles.secondaryLabel}>Undo sub</Text>
+            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => setSmartOpen(current => !current)} accessibilityRole="button" accessibilityLabel="Smart subs">
+              <Text style={styles.secondaryLabel}>Smart subs</Text>
             </Pressable>
             <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => setCardFor('card_yellow')} accessibilityRole="button" accessibilityLabel="Record a yellow card">
               <Text style={styles.secondaryLabel}>Yellow</Text>
@@ -1118,11 +1129,14 @@ export const MatchDayScreen: React.FC = () => {
           <FormationPitch
             slots={active.slots}
             assignments={active.assignments}
-            selectedSlot={null}
+            selectedSlot={active.slots.find(slot => active.assignments[slot.id] === picked)?.id ?? null}
             nameOf={nameOf}
             shirtOf={id => String(players.find(player => player.id === id)?.shirt_number ?? '')}
             fitOf={(slot, playerId) => fitsSlot(players.find(player => player.id === playerId)?.position_tag, slot.role)}
-            onSelectSlot={() => undefined}
+            onSelectSlot={slotId => {
+              const playerId = active.assignments[slotId];
+              if (playerId) choosePlayer(playerId);
+            }}
             onMoveSlot={moveSlot}
             onSwapSlots={swapSlots}
             kit={kit}
@@ -1208,47 +1222,25 @@ export const MatchDayScreen: React.FC = () => {
         </View>
       ) : null}
 
+      {undoNote ? (
+        <View style={styles.toast}>
+          <Text style={styles.toastText}>{undoNote}</Text>
+          <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => { undoLastSub(); setUndoNote(null); }} accessibilityRole="button" accessibilityLabel="Undo the last substitution">
+            <Text style={styles.secondaryLabel}>Undo</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       {due.length > 0 && active.status === 'in_progress' ? (
         <View style={styles.remind}>
-          <Text style={styles.remindTitle}>Subs due</Text>
-          {due.map(swap => (
-            <Text key={swap.id} style={styles.remindText}>{nameOf(swap.inId)} on for {nameOf(swap.outId)}</Text>
-          ))}
+          <Text style={styles.remindTitle}>Sub due</Text>
+          <Text style={styles.remindText}>{nameOf(due[0]?.inId ?? '')} on for {nameOf(due[0]?.outId ?? '')}</Text>
           <View style={styles.row}>
-            <Pressable style={state => pressStyle(styles.go, state)} onPress={() => recordSubs(due.map(swap => ({ outId: swap.outId, inId: swap.inId })))} accessibilityRole="button" accessibilityLabel="Make these subs">
-              <Text style={styles.goLabel}>Make these subs</Text>
+            <Pressable style={state => pressStyle(styles.go, state)} onPress={() => recordSubs(due.slice(0, 1).map(swap => ({ outId: swap.outId, inId: swap.inId })))} accessibilityRole="button" accessibilityLabel="Make sub">
+              <Text style={styles.goLabel}>Make sub</Text>
             </Pressable>
             <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => void updateActive(current => ({ ...current, snoozeUntil: clock + 120 }))} accessibilityRole="button" accessibilityLabel="Snooze substitution reminder">
-              <Text style={styles.secondaryLabel}>Snooze 2 min</Text>
-            </Pressable>
-          </View>
-        </View>
-      ) : null}
-
-      {active.status === 'in_progress' && suggestions.length > 0 ? (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Suggested subs</Text>
-          {suggestions.map(item => (
-            <Pressable key={`${item.outId}-${item.inId}`} style={state => pressStyle(styles.suggest, state)} onPress={() => queueMode ? setPending(current => [...current, { outId: item.outId, inId: item.inId }]) : recordSubs([{ outId: item.outId, inId: item.inId }])} accessibilityRole="button" accessibilityLabel={`Bring ${nameOf(item.inId)} on for ${nameOf(item.outId)}`}>
-              <Text style={styles.playerName}>{nameOf(item.inId)} on for {nameOf(item.outId)}</Text>
-              <Text style={styles.meta}>{item.reason}</Text>
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
-
-      {pending.length > 0 ? (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Queued swaps</Text>
-          {pending.map(swap => (
-            <Text key={`${swap.outId}-${swap.inId}`} style={styles.meta}>{nameOf(swap.inId)} on for {nameOf(swap.outId)}</Text>
-          ))}
-          <View style={styles.row}>
-            <Pressable style={state => pressStyle(styles.go, state)} onPress={() => recordSubs(pending)} accessibilityRole="button" accessibilityLabel="Confirm queued substitutions">
-              <Text style={styles.goLabel}>Confirm {pending.length} {pending.length === 1 ? 'sub' : 'subs'}</Text>
-            </Pressable>
-            <Pressable style={state => pressStyle(styles.secondary, state)} onPress={() => setPending([])} accessibilityRole="button" accessibilityLabel="Clear queued substitutions">
-              <Text style={styles.secondaryLabel}>Clear</Text>
+              <Text style={styles.secondaryLabel}>Snooze</Text>
             </Pressable>
           </View>
         </View>
@@ -1256,20 +1248,36 @@ export const MatchDayScreen: React.FC = () => {
 
       {active.status === 'in_progress' || active.status === 'paused' ? (
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>On the pitch</Text>
-          <Text style={styles.meta}>{picked ? `Selected ${nameOf(picked)}. Tap a player on the other side to swap.` : 'Tap a player, then tap someone on the bench.'}</Text>
-          {active.onPitch.map(id => (
-            <Pressable key={id} style={state => pressStyle([styles.boardRow, picked === id && styles.boardOn], state)} onPress={() => choosePlayer(id)} accessibilityRole="button" accessibilityLabel={`${nameOf(id)}, ${formatPlayed(played[id] ?? 0)}, on the pitch`}>
-              <Text style={styles.playerName}>{slotLabelFor(active.assignments, active.slots, id) ? `${slotLabelFor(active.assignments, active.slots, id)} · ` : ''}{nameOf(id)}</Text>
-              <Text style={styles.minutes}>{formatPlayed(played[id] ?? 0)}</Text>
-            </Pressable>
-          ))}
           <Text style={styles.cardTitle}>Bench</Text>
-          {[...active.bench, ...active.starters].filter(id => !active.onPitch.includes(id)).map(id => (
-            <Pressable key={id} style={state => pressStyle([styles.boardRow, picked === id && styles.boardOn], state)} onPress={() => choosePlayer(id)} accessibilityRole="button" accessibilityLabel={`${nameOf(id)}, ${formatPlayed(played[id] ?? 0)}, on the bench`}>
-              <Text style={styles.playerName}>{nameOf(id)}</Text>
-              <Text style={styles.minutes}>{formatPlayed(played[id] ?? 0)}</Text>
+          <View style={styles.row}>
+            {[...active.bench, ...active.starters].filter(id => !active.onPitch.includes(id)).map(id => (
+              <Pressable key={id} style={state => pressStyle([styles.benchChip, picked === id && styles.boardOn], state)} onPress={() => choosePlayer(id)} accessibilityRole="button" accessibilityLabel={`${nameOf(id)}, ${formatPlayed(played[id] ?? 0)}, on the bench`}>
+                <Text style={styles.playerName}>{players.find(player => player.id === id)?.shirt_number} {nameOf(id).split(' ').slice(-1)[0]}</Text>
+                <Text style={styles.minutes}>{formatPlayed(played[id] ?? 0)}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      {smartOpen && (active.status === 'in_progress' || active.status === 'paused') ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Smart subs</Text>
+          {suggestions[0] ? (
+            <Pressable style={state => pressStyle(styles.go, state)} onPress={() => { const top = suggestions[0]; if (top) recordSubs([{ outId: top.outId, inId: top.inId }]); }} accessibilityRole="button" accessibilityLabel="Make sub">
+              <Text style={styles.goLabel}>Make sub · {nameOf(suggestions[0]?.inId ?? '')} on for {nameOf(suggestions[0]?.outId ?? '')}</Text>
             </Pressable>
+          ) : <Text style={styles.meta}>No suggestion right now.</Text>}
+          <Pressable style={state => pressStyle(queueMode ? styles.primary : styles.secondary, state)} onPress={() => { setQueueMode(current => !current); setPicked(null); }} accessibilityRole="button" accessibilityLabel={queueMode ? 'Stop queueing substitutions' : 'Queue several substitutions'}>
+            <Text style={queueMode ? styles.primaryLabel : styles.secondaryLabel}>{queueMode ? 'Queueing' : 'Queue subs'}</Text>
+          </Pressable>
+          {pending.length > 0 ? (
+            <Pressable style={state => pressStyle(styles.go, state)} onPress={() => recordSubs(pending)} accessibilityRole="button" accessibilityLabel="Confirm queued substitutions">
+              <Text style={styles.goLabel}>Confirm {pending.length} subs</Text>
+            </Pressable>
+          ) : null}
+          {active.rotation.map(swap => (
+            <Text key={swap.id} style={styles.meta}>{formatClock(swap.atSeconds)} · {nameOf(swap.inId)} on for {nameOf(swap.outId)}</Text>
           ))}
         </View>
       ) : null}
@@ -1430,6 +1438,9 @@ const styles = {
   clock: { color: ci.color.accent, fontSize: 42, fontWeight: '800' as const, fontVariant: ['tabular-nums' as const] },
   period: { color: ci.color.text, fontSize: 22, fontWeight: '800' as const },
   paused: { color: ci.color.accent, fontSize: 16, fontWeight: '800' as const },
+  toast: { flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'space-between' as const, gap: 8, padding: 12, borderRadius: ci.radius.card, backgroundColor: ci.color.raised },
+  toastText: { color: ci.color.text, fontSize: 14, fontWeight: '700' as const, flexShrink: 1 },
+  benchChip: { minHeight: 48, minWidth: 88, paddingHorizontal: 10, borderRadius: ci.radius.control, backgroundColor: ci.color.raised, justifyContent: 'center' as const },
   score: { color: ci.color.text, fontSize: 22, fontWeight: '800' as const },
   input: { minHeight: 46, borderRadius: ci.radius.control, borderWidth: 1, borderColor: ci.color.borderInput, backgroundColor: ci.color.raised, color: ci.color.text, paddingHorizontal: 12, fontSize: 15 },
   row: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, gap: 8 },
